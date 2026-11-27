@@ -8,6 +8,7 @@ import (
 	taskv1 "highload-sis2/gen/tasktracker/v1"
 	"highload-sis2/internal/apperr"
 	"highload-sis2/internal/model"
+	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
 )
 
@@ -20,15 +21,23 @@ func NewTaskServer(svc *task.Service) *TaskServer {
 	return &TaskServer{svc: svc}
 }
 
+func callerID(ctx context.Context) (int64, error) {
+	id, ok := auth.UserID(ctx)
+	if !ok {
+		return 0, apperr.ToGRPC(apperr.New(apperr.KindUnauthenticated, "no authenticated user"))
+	}
+	return id, nil
+}
+
 func (s *TaskServer) CreateTask(ctx context.Context, req *taskv1.CreateTaskRequest) (*taskv1.Task, error) {
 	userID, err := callerID(ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	t, _, err := s.svc.CreateTask(ctx, userID, model.CreateInput{
 		Title:          req.GetTitle(),
 		Description:    req.GetDescription(),
-		GroupID:        req.GroupId,
 		Priority:       req.GetPriority(),
 		IdempotencyKey: req.GetIdempotencyKey(),
 	})
@@ -56,21 +65,16 @@ func (s *TaskServer) ListTasks(ctx context.Context, req *taskv1.ListTasksRequest
 		return nil, err
 	}
 	f := model.ListFilter{
-		GroupID:  req.GetGroupId(),
 		PageSize: int(req.GetPageSize()),
 		Cursor:   req.GetPageToken(),
-	}
-	switch req.GetScope() {
-	case taskv1.Scope_SCOPE_PERSONAL:
-		f.Scope = model.ScopePersonal
-	case taskv1.Scope_SCOPE_GROUP:
-		f.Scope = model.ScopeGroup
 	}
 	switch req.GetSortBy() {
 	case taskv1.SortBy_SORT_BY_UNSPECIFIED, taskv1.SortBy_SORT_BY_PRIORITY:
 		f.SortBy = model.SortByPriority
 	case taskv1.SortBy_SORT_BY_CREATED_AT:
 		f.SortBy = model.SortByCreatedAt
+	default:
+		return nil, apperr.ToGRPC(apperr.New(apperr.KindInvalid, "unknown sort_by"))
 	}
 	for _, st := range req.GetStatuses() {
 		f.Statuses = append(f.Statuses, model.StatusFromProto(st))
@@ -87,6 +91,7 @@ func (s *TaskServer) UpdateTask(ctx context.Context, req *taskv1.UpdateTaskReque
 	if err != nil {
 		return nil, err
 	}
+
 	in := model.UpdateInput{
 		ID:              req.GetId(),
 		ExpectedVersion: req.GetExpectedVersion(),

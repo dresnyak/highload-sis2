@@ -30,11 +30,17 @@ const (
 // TaskServiceClient is the client API for TaskService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// TaskService is the internal API of task-service. user_id is never part of a request:
+// it is taken from the JWT in the "authorization" metadata.
 type TaskServiceClient interface {
+	// Idempotent by idempotency_key: a retry with the same key returns the same task.
 	CreateTask(ctx context.Context, in *CreateTaskRequest, opts ...grpc.CallOption) (*Task, error)
 	GetTask(ctx context.Context, in *GetTaskRequest, opts ...grpc.CallOption) (*Task, error)
 	ListTasks(ctx context.Context, in *ListTasksRequest, opts ...grpc.CallOption) (*ListTasksResponse, error)
+	// Partial update guarded by expected_version (optimistic locking). Not retried automatically.
 	UpdateTask(ctx context.Context, in *UpdateTaskRequest, opts ...grpc.CallOption) (*Task, error)
+	// Idempotent: deleting an already deleted task succeeds.
 	DeleteTask(ctx context.Context, in *DeleteTaskRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
@@ -99,11 +105,17 @@ func (c *taskServiceClient) DeleteTask(ctx context.Context, in *DeleteTaskReques
 // TaskServiceServer is the server API for TaskService service.
 // All implementations must embed UnimplementedTaskServiceServer
 // for forward compatibility.
+//
+// TaskService is the internal API of task-service. user_id is never part of a request:
+// it is taken from the JWT in the "authorization" metadata.
 type TaskServiceServer interface {
+	// Idempotent by idempotency_key: a retry with the same key returns the same task.
 	CreateTask(context.Context, *CreateTaskRequest) (*Task, error)
 	GetTask(context.Context, *GetTaskRequest) (*Task, error)
 	ListTasks(context.Context, *ListTasksRequest) (*ListTasksResponse, error)
+	// Partial update guarded by expected_version (optimistic locking). Not retried automatically.
 	UpdateTask(context.Context, *UpdateTaskRequest) (*Task, error)
+	// Idempotent: deleting an already deleted task succeeds.
 	DeleteTask(context.Context, *DeleteTaskRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedTaskServiceServer()
 }

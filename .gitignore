@@ -5,3 +5,10 @@
 bench/results/*.tmp
 SPEC.md
 CLAUDE.md
+
+# AI-generated documents (kept locally)
+REPORT.md
+docs/defense-notes.md
+docs/results.md
+docs/explain-analyze.txt
+docs/adr/

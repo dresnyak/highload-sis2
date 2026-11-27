@@ -15,18 +15,12 @@ import (
 	"highload-sis2/internal/testinfra"
 )
 
-type noGroups struct{}
-
-func (noGroups) CheckMembership(context.Context, int64, int64) (model.Role, error) {
-	return model.RoleMember, nil
-}
-
 func TestReadThroughAndInvalidation(t *testing.T) {
 	pool := testinfra.Postgres(t)
 	rdb := testinfra.Redis(t)
 	repo := taskrepo.NewRepo(pool, pool)
 	c := cache.New(rdb, repo, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	svc := task.NewService(repo, c, c, noGroups{})
+	svc := task.NewService(repo, c, c)
 	ctx := context.Background()
 	const user = 1
 
@@ -77,13 +71,13 @@ func TestListFirstPageCached(t *testing.T) {
 	rdb := testinfra.Redis(t)
 	repo := taskrepo.NewRepo(pool, pool)
 	c := cache.New(rdb, repo, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	svc := task.NewService(repo, c, c, noGroups{})
+	svc := task.NewService(repo, c, c)
 	ctx := context.Background()
 
 	if _, _, err := svc.CreateTask(ctx, 1, model.CreateInput{Title: "a", IdempotencyKey: uuid.NewString()}); err != nil {
 		t.Fatal(err)
 	}
-	f := model.ListFilter{Scope: model.ScopePersonal}
+	f := model.ListFilter{}
 	for range 2 {
 		if _, err := svc.ListTasks(ctx, 1, f); err != nil {
 			t.Fatal(err)
@@ -110,7 +104,7 @@ func TestRedisDownFallsBackToDatabase(t *testing.T) {
 	repo := taskrepo.NewRepo(pool, pool)
 
 	c := cache.New(cache.NewRedis("127.0.0.1:1"), repo, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	svc := task.NewService(repo, c, c, noGroups{})
+	svc := task.NewService(repo, c, c)
 	ctx := context.Background()
 
 	created, _, err := svc.CreateTask(ctx, 1, model.CreateInput{Title: "x", IdempotencyKey: uuid.NewString()})
@@ -122,5 +116,39 @@ func TestRedisDownFallsBackToDatabase(t *testing.T) {
 	}
 	if c.Stats().InvalidationFailures != 1 {
 		t.Fatalf("invalidation failure was not counted")
+	}
+}
+
+func TestReadYourWrites(t *testing.T) {
+	primary := testinfra.Postgres(t)
+	laggingReplica := testinfra.Postgres(t)
+	rdb := testinfra.Redis(t)
+	repo := taskrepo.NewRepo(primary, laggingReplica)
+	c := cache.New(rdb, repo, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := task.NewService(repo, c, c)
+	ctx := context.Background()
+	const author, other = 1, 2
+
+	if res, err := svc.ListTasks(ctx, author, model.ListFilter{}); err != nil || len(res.Tasks) != 0 {
+		t.Fatalf("warm-up list: %v %v", res, err)
+	}
+
+	created, _, err := svc.CreateTask(ctx, author, model.CreateInput{Title: "mine", IdempotencyKey: uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.ListTasks(ctx, author, model.ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tasks) != 1 || res.Tasks[0].ID != created.ID {
+		t.Fatalf("author does not see own write: %+v", res.Tasks)
+	}
+	if _, err := svc.GetTask(ctx, author, created.ID); err != nil {
+		t.Fatalf("author get after write: %v", err)
+	}
+
+	if _, err := svc.ListTasks(ctx, other, model.ListFilter{}); err != nil {
+		t.Fatal(err)
 	}
 }

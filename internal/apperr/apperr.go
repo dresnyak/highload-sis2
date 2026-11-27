@@ -18,11 +18,9 @@ const (
 	KindInvalid
 	KindIdempotencyMismatch
 	KindUnauthenticated
-	KindPermissionDenied
 	KindNotFound
 	KindVersionConflict
 	KindRateLimited
-	KindGroupFull
 	KindUnavailable
 	KindDeadline
 	KindCanceled
@@ -82,13 +80,11 @@ func GRPCCode(kind Kind) codes.Code {
 		return codes.InvalidArgument
 	case KindUnauthenticated:
 		return codes.Unauthenticated
-	case KindPermissionDenied:
-		return codes.PermissionDenied
 	case KindNotFound:
 		return codes.NotFound
 	case KindVersionConflict:
 		return codes.Aborted
-	case KindRateLimited, KindGroupFull:
+	case KindRateLimited:
 		return codes.ResourceExhausted
 	case KindUnavailable:
 		return codes.Unavailable
@@ -109,16 +105,12 @@ func HTTPStatus(kind Kind) int {
 		return http.StatusUnprocessableEntity
 	case KindUnauthenticated:
 		return http.StatusUnauthorized
-	case KindPermissionDenied:
-		return http.StatusForbidden
 	case KindNotFound:
 		return http.StatusNotFound
 	case KindVersionConflict:
 		return http.StatusPreconditionFailed
 	case KindRateLimited:
 		return http.StatusTooManyRequests
-	case KindGroupFull:
-		return http.StatusConflict
 	case KindUnavailable:
 		return http.StatusServiceUnavailable
 	case KindDeadline:
@@ -148,25 +140,12 @@ func ToGRPC(err error) error {
 	return status.Error(GRPCCode(kind), msg)
 }
 
-func FromGRPC(err error, msg string) error {
-	if err == nil {
-		return nil
-	}
-	s, ok := status.FromError(err)
-	if !ok {
-		return Wrap(KindOf(err), err, msg)
-	}
-	return &Error{Kind: kindFromCode(s.Code()), Msg: msg + ": " + s.Message()}
-}
-
 func kindFromCode(c codes.Code) Kind {
 	switch c {
 	case codes.InvalidArgument:
 		return KindInvalid
 	case codes.Unauthenticated:
 		return KindUnauthenticated
-	case codes.PermissionDenied:
-		return KindPermissionDenied
 	case codes.NotFound:
 		return KindNotFound
 	case codes.Aborted:

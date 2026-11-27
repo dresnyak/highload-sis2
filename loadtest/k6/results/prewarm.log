@@ -1,0 +1,12 @@
+psql:<stdin>:6: NOTICE:  extension "pg_prewarm" already exists, skipping
+CREATE EXTENSION
+ pg_prewarm | pg_prewarm | pg_prewarm | pg_prewarm 
+------------+------------+------------+------------
+      49564 |      49545 |      49502 |      27421
+(1 row)
+
+ pg_prewarm | pg_prewarm | pg_prewarm | pg_prewarm 
+------------+------------+------------+------------
+     370155 |      27421 |      49545 |      49502
+(1 row)
+

@@ -13,9 +13,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-	"highload-sis2/internal/apperr"
-	"highload-sis2/internal/model"
+	"highload-sis2/internal/client/taskclient"
+	"highload-sis2/internal/fault"
 	"highload-sis2/internal/repository/cache"
 	taskrepo "highload-sis2/internal/repository/task"
 	"highload-sis2/internal/service/auth"
@@ -26,25 +27,21 @@ import (
 
 var secret = []byte("test-secret")
 
-type onlyGroup1Member1 struct{}
-
-func (onlyGroup1Member1) CheckMembership(_ context.Context, groupID, userID int64) (model.Role, error) {
-	if groupID == 1 && userID == 1 {
-		return model.RoleOwner, nil
-	}
-	return 0, apperr.New(apperr.KindPermissionDenied, "not a member")
+func newServer(t *testing.T) *httptest.Server {
+	srv, _ := newServerWithFaults(t, fault.Config{})
+	return srv
 }
 
-func newServer(t *testing.T) *httptest.Server {
+func newServerWithFaults(t *testing.T, faults fault.Config) (*httptest.Server, *pgxpool.Pool) {
 	t.Helper()
 	pool := testinfra.Postgres(t)
 	repo := taskrepo.NewRepo(pool, pool)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	c := cache.New(nil, repo, false, log)
-	svc := task.NewService(repo, c, c, onlyGroup1Member1{})
-	srv := httptest.NewServer(httpserver.New(svc, secret, log))
+	svc := task.NewService(repo, c, c)
+	srv := httptest.NewServer(httpserver.New(svc, secret, faults, log))
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, pool
 }
 
 func do(t *testing.T, method, url string, user int64, body string, headers ...string) (*http.Response, map[string]any) {
@@ -73,7 +70,7 @@ func do(t *testing.T, method, url string, user int64, body string, headers ...st
 func TestRESTContract(t *testing.T) {
 	srv := newServer(t)
 	key := uuid.NewString()
-	body := `{"title":"report","priority":2}`
+	body := `{"title":"report","description":"draft","priority":2}`
 
 	resp, created := do(t, "POST", srv.URL+"/v1/tasks", 1, body, "Idempotency-Key", key)
 	if resp.StatusCode != http.StatusCreated {
@@ -97,6 +94,14 @@ func TestRESTContract(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("ETag") != `"2"` {
 		t.Fatalf("patch: %d etag=%s", resp.StatusCode, resp.Header.Get("ETag"))
 	}
+	resp, _ = do(t, "PATCH", srv.URL+"/v1/tasks/"+id, 1, `{"title":null}`, "If-Match", `"2"`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("title: null: %d, want 400", resp.StatusCode)
+	}
+	resp, cleared := do(t, "PATCH", srv.URL+"/v1/tasks/"+id, 1, `{"description":null}`, "If-Match", `"2"`)
+	if resp.StatusCode != http.StatusOK || cleared["description"] != "" || cleared["title"] != "report" {
+		t.Fatalf("description: null must clear only the description: %d %v", resp.StatusCode, cleared)
+	}
 	resp, problem := do(t, "PATCH", srv.URL+"/v1/tasks/"+id, 1, `{"status":"planned"}`, "If-Match", `"1"`)
 	if resp.StatusCode != http.StatusPreconditionFailed {
 		t.Fatalf("stale patch: %d, want 412", resp.StatusCode)
@@ -112,12 +117,44 @@ func TestRESTContract(t *testing.T) {
 		}
 	}
 
-	resp, _ = do(t, "GET", srv.URL+"/v1/groups/1/tasks", 2, "")
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("non-member group list: %d, want 403", resp.StatusCode)
+	resp, _ = do(t, "GET", srv.URL+"/v1/tasks/"+id, 2, "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("other user's task: %d, want 404", resp.StatusCode)
 	}
-	resp, _ = do(t, "GET", srv.URL+"/v1/me/tasks", 0, "")
+	resp, _ = do(t, "GET", srv.URL+"/v1/tasks", 0, "")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("no token: %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestRESTRetryAfterCommit(t *testing.T) {
+	first := true
+	srv, pool := newServerWithFaults(t, fault.Config{AfterCommitRate: 0.5, Rand: func() float64 {
+		if first {
+			first = false
+			return 0
+		}
+		return 0.99
+	}})
+	token, _ := auth.Issue(secret, 1, time.Hour)
+	header := http.Header{
+		"Authorization":   {"Bearer " + token},
+		"Idempotency-Key": {uuid.NewString()},
+		"Content-Type":    {"application/json"},
+	}
+	res, err := taskclient.DoREST(context.Background(), http.DefaultClient, "POST", srv.URL+"/v1/tasks",
+		[]byte(`{"title":"once"}`), header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != http.StatusOK || res.Attempts != 2 {
+		t.Fatalf("status=%d attempts=%d, want 200 after 2 attempts", res.Status, res.Attempts)
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM tasks`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("rows = %d, want 1", n)
 	}
 }

@@ -18,12 +18,13 @@ func TestMapping(t *testing.T) {
 	}{
 		{New(KindInvalid, "x"), codes.InvalidArgument, http.StatusBadRequest},
 		{New(KindIdempotencyMismatch, "x"), codes.InvalidArgument, http.StatusUnprocessableEntity},
+		{New(KindUnauthenticated, "x"), codes.Unauthenticated, http.StatusUnauthorized},
+		{New(KindNotFound, "x"), codes.NotFound, http.StatusNotFound},
 		{New(KindVersionConflict, "x"), codes.Aborted, http.StatusPreconditionFailed},
-		{New(KindPermissionDenied, "x"), codes.PermissionDenied, http.StatusForbidden},
-		{New(KindGroupFull, "x"), codes.ResourceExhausted, http.StatusConflict},
 		{New(KindRateLimited, "x"), codes.ResourceExhausted, http.StatusTooManyRequests},
 		{fmt.Errorf("query: %w", context.DeadlineExceeded), codes.DeadlineExceeded, http.StatusGatewayTimeout},
-		{FromGRPC(status.Error(codes.Unavailable, "down"), "dep"), codes.Unavailable, http.StatusServiceUnavailable},
+		{New(KindUnavailable, "down"), codes.Unavailable, http.StatusServiceUnavailable},
+		{status.Error(codes.Unavailable, "down"), codes.Unavailable, http.StatusServiceUnavailable},
 		{fmt.Errorf("boom"), codes.Internal, http.StatusInternalServerError},
 	}
 	for _, c := range cases {

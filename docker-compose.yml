@@ -1,10 +1,51 @@
+# Everything runs on one machine. Topology (NFR-7):
+#   client -> nginx (L7, REST :8080 / gRPC :9090) -> task-service x N -> Redis
+#                                                                     -> PostgreSQL primary (writes)
+#                                                                     -> PostgreSQL replica (reads, streaming replication)
+
+# PostgreSQL tuning: steps and their effect are logged in
+# loadtest/k6/results/tuning-log.md. The Docker disk on the test machine is a 5400 rpm HDD,
+# so the goal is to serve the working set from memory and to keep writes to disk smooth.
 services:
   postgres:
     image: postgres:16-alpine
+    # Docker gives /dev/shm 64 MB; parallel workers (VACUUM, index builds, parallel scans)
+    # allocate dynamic shared memory there and fail with "No space left on device".
+    shm_size: 1gb
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      # The primary serves writes: its hot set is the four indexes (~1.4 GB) plus the heap
+      # pages new rows are appended to.
+      - -c
+      - shared_buffers=1536MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - max_connections=300
+      - -c
+      - work_mem=8MB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - shared_preload_libraries=pg_prewarm
     environment:
       POSTGRES_USER: tasks
       POSTGRES_PASSWORD: tasks
       POSTGRES_DB: tasks
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:-replicator}
+    volumes:
+      - pg-primary:/var/lib/postgresql/data
+      - ./deploy/postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
     ports:
       # 55432 on the host: 5432 is often taken by a local PostgreSQL on developer machines.
       - "55432:5432"
@@ -14,8 +55,56 @@ services:
       timeout: 2s
       retries: 30
 
+  postgres-replica:
+    image: postgres:16-alpine
+    shm_size: 1gb
+    # The data directory must belong to the postgres user; pg_basebackup writes it directly.
+    user: postgres
+    entrypoint: ["sh", "/replica-entrypoint.sh"]
+    # The replica serves the reads: heap (~2.9 GB) + primary key + list index (~0.6 GB).
+    # 4.5 GB of shared_buffers holds the whole table with all indexes (4.27 GB), so a read
+    # never touches the disk.
+    command:
+      - -c
+      - shared_buffers=4608MB
+      - -c
+      - effective_cache_size=6GB
+      - -c
+      - max_connections=300
+      - -c
+      - work_mem=8MB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - shared_preload_libraries=pg_prewarm
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      PRIMARY_HOST: postgres
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:-replicator}
+    volumes:
+      - pg-replica:/var/lib/postgresql/data
+      - ./deploy/postgres/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    ports:
+      - "55433:5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # Healthy only once it accepts connections and is actually in recovery (a standby).
+      test: ["CMD-SHELL", "pg_isready -U tasks -d tasks && psql -U tasks -d tasks -tAc 'select pg_is_in_recovery()' | grep -q t"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
   redis:
     image: redis:7-alpine
+    # Bounded memory: with users picked uniformly from 1M, the cache would otherwise grow by
+    # ~1 GB per run. LRU drops the least recently used entries, which is what a cache should do.
+    command: ["redis-server", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
     ports:
       - "6379:6379"
     healthcheck:
@@ -24,50 +113,64 @@ services:
       timeout: 2s
       retries: 30
 
-  group-service:
-    build:
-      context: .
-      args:
-        SERVICE: group-service
-    environment:
-      GROUP_GRPC_ADDR: ":9091"
-      FAULT_UNAVAILABLE_RATE: ${FAULT_UNAVAILABLE_RATE:-0}
-      FAULT_DELAY_MS: ${FAULT_DELAY_MS:-0}
-    ports:
-      - "9091:9091"
-
   task-service:
     build:
       context: .
       args:
         SERVICE: task-service
+    deploy:
+      # Horizontal scaling (NFR-7): stateless replicas behind nginx.
+      replicas: ${TASK_SERVICE_REPLICAS:-3}
     environment:
       JWT_SECRET: ${JWT_SECRET:-change-me-dev-secret}
       HTTP_ADDR: ":8080"
       GRPC_ADDR: ":9090"
       PRIMARY_DSN: postgres://tasks:tasks@postgres:5432/tasks?sslmode=disable
-      # MOCK: the "replica" is the same PostgreSQL container.
-      REPLICA_DSN: postgres://tasks:tasks@postgres:5432/tasks?sslmode=disable
+      REPLICA_DSN: postgres://tasks:tasks@postgres-replica:5432/tasks?sslmode=disable
       REDIS_ADDR: redis:6379
-      GROUP_SERVICE_ADDR: group-service:9091
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      # Per pool and per replica: 3 replicas x 2 pools x 20 stays under max_connections.
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-20}
+      FAULT_UNAVAILABLE_RATE: ${FAULT_UNAVAILABLE_RATE:-0}
+      FAULT_AFTER_COMMIT_RATE: ${FAULT_AFTER_COMMIT_RATE:-0}
+      FAULT_DELAY_MS: ${FAULT_DELAY_MS:-0}
+    # No host ports: clients go through nginx.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-replica:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.28-alpine
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
       - "8080:8080"
       - "9090:9090"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      group-service:
-        condition: service_started
+      - task-service
 
+  # Load generator, only with --profile loadtest. Runs inside the compose network so the
+  # host network stack does not distort the results.
   k6:
     image: grafana/k6:2.3.0
-    profiles: ["bench"]
+    profiles: ["loadtest"]
     environment:
       JWT_SECRET: ${JWT_SECRET:-change-me-dev-secret}
+      BASE_URL: http://nginx:8080
+      GRPC_ADDR: nginx:9090
+      # Built-in web dashboard: live charts at http://localhost:5665 during the run.
+      K6_WEB_DASHBOARD: "true"
+      K6_WEB_DASHBOARD_PERIOD: 5s
+    ports:
+      - "5665:5665"
     volumes:
-      - ./bench/k6:/scripts:ro
+      - ./loadtest/k6:/scripts:ro
       - ./proto:/proto:ro
-      - ./bench/results:/results
+
+volumes:
+  pg-primary:
+  pg-replica:

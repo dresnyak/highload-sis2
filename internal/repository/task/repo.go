@@ -5,39 +5,51 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"highload-sis2/internal/apperr"
 	"highload-sis2/internal/model"
 )
 
-const queryTimeout = 80 * time.Millisecond
+const (
+	statementTimeout = 80 * time.Millisecond
+	cancelGrace      = time.Second
+)
 
 func NewPool(ctx context.Context, dsn string, maxConns int32) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse dsn: %w", err)
 	}
-	cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.Itoa(int(queryTimeout.Milliseconds()))
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.Itoa(int(statementTimeout.Milliseconds()))
 	if maxConns > 0 {
 		cfg.MaxConns = maxConns
+	}
+
+	cfg.MinConns = cfg.MaxConns / 2
+	cfg.ConnConfig.BuildContextWatcherHandler = func(c *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: c, DeadlineDelay: cancelGrace}
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("ping database: %w", err)
 	}
 	return pool, nil
 }
 
 type Repo struct {
 	primary *pgxpool.Pool
-	// MOCK: in docker-compose the replica points at the same PostgreSQL as the primary.
-	// In production this is a separate streaming replica lagging by milliseconds.
+
 	replica *pgxpool.Pool
 }
 
@@ -45,23 +57,20 @@ func NewRepo(primary, replica *pgxpool.Pool) *Repo {
 	return &Repo{primary: primary, replica: replica}
 }
 
-const taskColumns = `id, author_id, group_id, title, description, status, priority, version, created_at, updated_at`
-
 func scanTask(row pgx.Row) (model.Task, error) {
 	var t model.Task
 	var status string
-	err := row.Scan(&t.ID, &t.AuthorID, &t.GroupID, &t.Title, &t.Description,
+	err := row.Scan(&t.ID, &t.UserID, &t.Title, &t.Description,
 		&status, &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt)
 	t.Status = model.Status(status)
 	return t, err
 }
 
-func begin(ctx context.Context) (context.Context, context.CancelFunc, error) {
+func checkDeadline(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return fmt.Errorf("skip query: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	return ctx, cancel, nil
+	return nil
 }
 
 func (r *Repo) pool(fromPrimary bool) *pgxpool.Pool {
@@ -71,20 +80,13 @@ func (r *Repo) pool(fromPrimary bool) *pgxpool.Pool {
 	return r.replica
 }
 
-func (r *Repo) Create(ctx context.Context, authorID int64, key uuid.UUID, in model.CreateInput, reqHash []byte) (model.Task, bool, error) {
-	ctx, cancel, err := begin(ctx)
-	if err != nil {
+func (r *Repo) Create(ctx context.Context, userID int64, key uuid.UUID, in model.CreateInput, reqHash []byte) (model.Task, bool, error) {
+	if err := checkDeadline(ctx); err != nil {
 		return model.Task{}, false, err
 	}
-	defer cancel()
 
-	row := r.primary.QueryRow(ctx, `
-		INSERT INTO tasks (author_id, group_id, title, description, priority, client_request_id, request_hash)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (author_id, client_request_id) DO NOTHING
-		RETURNING `+taskColumns,
-		authorID, in.GroupID, in.Title, in.Description, in.Priority, key, reqHash)
-	t, err := scanTask(row)
+	t, err := scanTask(r.primary.QueryRow(ctx, qCreate,
+		userID, in.Title, in.Description, in.Priority, key, reqHash))
 	if err == nil {
 		return t, true, nil
 	}
@@ -93,31 +95,26 @@ func (r *Repo) Create(ctx context.Context, authorID int64, key uuid.UUID, in mod
 	}
 
 	var storedHash []byte
-	err = r.primary.QueryRow(ctx, `
-		SELECT `+taskColumns+`, request_hash FROM tasks
-		WHERE author_id = $1 AND client_request_id = $2`, authorID, key).
-		Scan(&t.ID, &t.AuthorID, &t.GroupID, &t.Title, &t.Description,
-			(*string)(&t.Status), &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt, &storedHash)
+	var status string
+	err = r.primary.QueryRow(ctx, qGetByIdempotencyKey, userID, key).
+		Scan(&t.ID, &t.UserID, &t.Title, &t.Description,
+			&status, &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt, &storedHash)
 	if err != nil {
 		return model.Task{}, false, fmt.Errorf("select task by idempotency key: %w", err)
 	}
+	t.Status = model.Status(status)
 	if string(storedHash) != string(reqHash) {
 		return model.Task{}, false, apperr.New(apperr.KindIdempotencyMismatch,
 			"idempotency key was already used with a different request body")
 	}
-
 	return t, false, nil
 }
 
-func (r *Repo) Get(ctx context.Context, fromPrimary bool, id int64) (model.Task, error) {
-	ctx, cancel, err := begin(ctx)
-	if err != nil {
+func (r *Repo) Get(ctx context.Context, fromPrimary bool, userID, id int64) (model.Task, error) {
+	if err := checkDeadline(ctx); err != nil {
 		return model.Task{}, err
 	}
-	defer cancel()
-
-	t, err := scanTask(r.pool(fromPrimary).QueryRow(ctx,
-		`SELECT `+taskColumns+` FROM tasks WHERE id = $1 AND deleted_at IS NULL`, id))
+	t, err := scanTask(r.pool(fromPrimary).QueryRow(ctx, qGet, userID, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Task{}, apperr.New(apperr.KindNotFound, "task %d not found", id)
 	}
@@ -127,113 +124,79 @@ func (r *Repo) Get(ctx context.Context, fromPrimary bool, id int64) (model.Task,
 	return t, nil
 }
 
-func (r *Repo) GetForWrite(ctx context.Context, id int64) (model.Task, bool, error) {
-	ctx, cancel, err := begin(ctx)
-	if err != nil {
-		return model.Task{}, false, err
-	}
-	defer cancel()
-
-	var t model.Task
-	var deletedAt *time.Time
-	err = r.primary.QueryRow(ctx, `SELECT `+taskColumns+`, deleted_at FROM tasks WHERE id = $1`, id).
-		Scan(&t.ID, &t.AuthorID, &t.GroupID, &t.Title, &t.Description,
-			(*string)(&t.Status), &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt, &deletedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return model.Task{}, false, apperr.New(apperr.KindNotFound, "task %d not found", id)
-	}
-	if err != nil {
-		return model.Task{}, false, fmt.Errorf("get task for write: %w", err)
-	}
-	return t, deletedAt != nil, nil
-}
-
-func (r *Repo) Update(ctx context.Context, in model.UpdateInput) (model.Task, error) {
-	ctx, cancel, err := begin(ctx)
-	if err != nil {
+func (r *Repo) Update(ctx context.Context, userID int64, in model.UpdateInput) (model.Task, error) {
+	if err := checkDeadline(ctx); err != nil {
 		return model.Task{}, err
 	}
-	defer cancel()
-
 	var status *string
 	if in.Status != nil {
 		s := string(*in.Status)
 		status = &s
 	}
 
-	t, err := scanTask(r.primary.QueryRow(ctx, `
-		UPDATE tasks SET
-			title       = COALESCE($3, title),
-			description = COALESCE($4, description),
-			status      = COALESCE($5, status),
-			priority    = COALESCE($6, priority),
-			version     = version + 1,
-			updated_at  = now()
-		WHERE id = $1 AND version = $2 AND deleted_at IS NULL
-		RETURNING `+taskColumns,
-		in.ID, in.ExpectedVersion, in.Title, in.Description, status, in.Priority))
-	if errors.Is(err, pgx.ErrNoRows) {
-
-		return model.Task{}, apperr.New(apperr.KindVersionConflict,
-			"task %d was modified concurrently: expected version %d", in.ID, in.ExpectedVersion)
+	t, err := scanTask(r.primary.QueryRow(ctx, qUpdate,
+		userID, in.ID, in.ExpectedVersion, in.Title, in.Description, status, in.Priority))
+	if err == nil {
+		return t, nil
 	}
-	if err != nil {
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return model.Task{}, fmt.Errorf("update task: %w", err)
 	}
-	return t, nil
+
+	var exists bool
+	err = r.primary.QueryRow(ctx, qLiveExists, userID, in.ID).Scan(&exists)
+	if err != nil {
+		return model.Task{}, fmt.Errorf("check task after failed update: %w", err)
+	}
+	if !exists {
+		return model.Task{}, apperr.New(apperr.KindNotFound, "task %d not found", in.ID)
+	}
+	return model.Task{}, apperr.New(apperr.KindVersionConflict,
+		"task %d was modified concurrently: expected version %d", in.ID, in.ExpectedVersion)
 }
 
-func (r *Repo) SoftDelete(ctx context.Context, id int64) error {
-	ctx, cancel, err := begin(ctx)
-	if err != nil {
-		return err
+func (r *Repo) SoftDelete(ctx context.Context, userID, id int64) (changed bool, err error) {
+	if err := checkDeadline(ctx); err != nil {
+		return false, err
 	}
-	defer cancel()
+	tag, err := r.primary.Exec(ctx, qSoftDelete, userID, id)
+	if err != nil {
+		return false, fmt.Errorf("soft delete task: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
 
-	_, err = r.primary.Exec(ctx, `
-		UPDATE tasks SET deleted_at = now(), version = version + 1, updated_at = now()
-		WHERE id = $1 AND deleted_at IS NULL`, id)
+	var exists bool
+	err = r.primary.QueryRow(ctx, qAnyExists, userID, id).Scan(&exists)
 	if err != nil {
-		return fmt.Errorf("soft delete task: %w", err)
+		return false, fmt.Errorf("check task after delete: %w", err)
 	}
-	return nil
+	if !exists {
+		return false, apperr.New(apperr.KindNotFound, "task %d not found", id)
+	}
+	return false, nil
 }
 
 func (r *Repo) List(ctx context.Context, fromPrimary bool, f model.ListFilter) (model.ListResult, error) {
-	ctx, cancel, err := begin(ctx)
-	if err != nil {
+	if err := checkDeadline(ctx); err != nil {
 		return model.ListResult{}, err
 	}
-	defer cancel()
 
-	var (
-		where []string
-		args  []any
-	)
-	arg := func(v any) string {
-		args = append(args, v)
-		return "$" + strconv.Itoa(len(args))
+	var statuses []string
+	for _, st := range f.Statuses {
+		statuses = append(statuses, string(st))
 	}
 
-	where = append(where, "deleted_at IS NULL")
-	if f.Scope == model.ScopeGroup {
-		where = append(where, "group_id = "+arg(f.GroupID))
-	} else {
-		where = append(where, "author_id = "+arg(f.AuthorID), "group_id IS NULL")
-	}
-	if len(f.Statuses) > 0 {
-		ss := make([]string, len(f.Statuses))
-		for i, s := range f.Statuses {
-			ss[i] = string(s)
+	args := []any{f.UserID, statuses, f.PageSize + 1}
+
+	var query string
+	if f.Cursor == "" {
+		query = qListByPriority
+		if f.SortBy == model.SortByCreatedAt {
+			query = qListByCreated
 		}
-		where = append(where, "status = ANY("+arg(ss)+")")
-	}
-
-	order := "priority DESC, id DESC"
-	if f.SortBy == model.SortByCreatedAt {
-		order = "created_at DESC, id DESC"
-	}
-	if f.Cursor != "" {
+	} else {
 		c, err := model.DecodeCursor(f.Cursor)
 		if err != nil {
 			return model.ListResult{}, err
@@ -241,16 +204,14 @@ func (r *Repo) List(ctx context.Context, fromPrimary bool, f model.ListFilter) (
 		if c.Sort != f.SortBy {
 			return model.ListResult{}, apperr.New(apperr.KindInvalid, "page token belongs to a different sort order")
 		}
-
 		if f.SortBy == model.SortByPriority {
-			where = append(where, "(priority, id) < ("+arg(c.Priority)+", "+arg(c.ID)+")")
+			query = qListByPriorityAfter
+			args = append(args, c.Priority, c.ID)
 		} else {
-			where = append(where, "(created_at, id) < ("+arg(c.CreatedAtTime())+", "+arg(c.ID)+")")
+			query = qListByCreatedAfter
+			args = append(args, c.CreatedAtTime(), c.ID)
 		}
 	}
-
-	query := `SELECT ` + taskColumns + ` FROM tasks WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY ` + order + ` LIMIT ` + arg(f.PageSize+1)
 
 	rows, err := r.pool(fromPrimary).Query(ctx, query, args...)
 	if err != nil {
@@ -258,7 +219,7 @@ func (r *Repo) List(ctx context.Context, fromPrimary bool, f model.ListFilter) (
 	}
 	defer rows.Close()
 
-	tasks := make([]model.Task, 0, f.PageSize)
+	tasks := make([]model.Task, 0, f.PageSize+1)
 	for rows.Next() {
 		t, err := scanTask(rows)
 		if err != nil {

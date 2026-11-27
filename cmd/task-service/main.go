@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/reflection"
 
 	taskv1 "highload-sis2/gen/tasktracker/v1"
-	"highload-sis2/internal/client/groupclient"
+	"highload-sis2/internal/fault"
 	"highload-sis2/internal/repository/cache"
 	taskrepo "highload-sis2/internal/repository/task"
+	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
 	"highload-sis2/internal/transport/grpcserver"
 	"highload-sis2/internal/transport/httpserver"
@@ -29,10 +31,10 @@ type config struct {
 	httpAddr, grpcAddr     string
 	primaryDSN, replicaDSN string
 	redisAddr              string
-	groupAddr              string
 	cacheEnabled           bool
 	dbMaxConns             int32
 	secret                 []byte
+	faults                 fault.Config
 }
 
 func loadConfig() (config, error) {
@@ -42,7 +44,6 @@ func loadConfig() (config, error) {
 		primaryDSN: os.Getenv("PRIMARY_DSN"),
 		replicaDSN: os.Getenv("REPLICA_DSN"),
 		redisAddr:  envOr("REDIS_ADDR", "localhost:6379"),
-		groupAddr:  envOr("GROUP_SERVICE_ADDR", "localhost:9091"),
 		secret:     []byte(os.Getenv("JWT_SECRET")),
 	}
 	if len(c.secret) == 0 {
@@ -64,6 +65,9 @@ func loadConfig() (config, error) {
 		return c, fmt.Errorf("DB_MAX_CONNS: %w", err)
 	}
 	c.dbMaxConns = int32(maxConns)
+	if c.faults, err = fault.FromEnv(); err != nil {
+		return c, err
+	}
 	return c, nil
 }
 
@@ -92,7 +96,7 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("primary pool: %w", err)
 	}
 	defer primary.Close()
-	// MOCK: in docker-compose REPLICA_DSN is the same as PRIMARY_DSN.
+
 	replica, err := taskrepo.NewPool(ctx, cfg.replicaDSN, cfg.dbMaxConns)
 	if err != nil {
 		return fmt.Errorf("replica pool: %w", err)
@@ -102,27 +106,24 @@ func run(log *slog.Logger) error {
 	rdb := cache.NewRedis(cfg.redisAddr)
 	defer rdb.Close()
 
-	groups, err := groupclient.New(cfg.groupAddr)
-	if err != nil {
-		return err
-	}
-	defer groups.Close()
-	readyCtx, cancelReady := context.WithTimeout(ctx, 3*time.Second)
-	if err := groups.WaitReady(readyCtx); err != nil {
-
-		log.Warn("group-service is not reachable yet", "err", err)
-	}
-	cancelReady()
-
 	repo := taskrepo.NewRepo(primary, replica)
 	taskCache := cache.New(rdb, repo, cfg.cacheEnabled, log)
-	svc := task.NewService(repo, taskCache, taskCache, groups)
+	svc := task.NewService(repo, taskCache, taskCache)
 
-	grpcSrv := grpc.NewServer()
+	var interceptors []grpc.UnaryServerInterceptor
+	if cfg.faults.Enabled() {
+		log.Warn("fault injection is ON", "unavailable_rate", cfg.faults.UnavailableRate,
+			"after_commit_rate", cfg.faults.AfterCommitRate, "delay", cfg.faults.Delay)
+		interceptors = append(interceptors, cfg.faults.UnaryServerInterceptor())
+	}
+	interceptors = append(interceptors, auth.UnaryServerInterceptor(cfg.secret))
+	grpcSrv := grpc.NewServer(grpc.ChainUnaryInterceptor(interceptors...))
 	taskv1.RegisterTaskServiceServer(grpcSrv, grpcserver.NewTaskServer(svc))
+
+	reflection.Register(grpcSrv)
 	// MOCK: there is no API Gateway; clients call task-service directly. In production a gateway
-	// would sit in front of it: TLS, JWT verification, rate limiting, routing.
-	httpSrv := httpserver.NewServer(cfg.httpAddr, httpserver.New(svc, cfg.secret, log))
+
+	httpSrv := httpserver.NewServer(cfg.httpAddr, httpserver.New(svc, cfg.secret, cfg.faults, log))
 
 	lis, err := net.Listen("tcp", cfg.grpcAddr)
 	if err != nil {

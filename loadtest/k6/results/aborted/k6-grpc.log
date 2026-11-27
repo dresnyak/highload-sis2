@@ -1,0 +1,117 @@
+ Container highload-sis2-k6-run-0d2f0eebca15 Creating 
+ Container highload-sis2-k6-run-0d2f0eebca15 Created 
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /scripts/grpc-load.js
+ web dashboard: http://127.0.0.1:5665
+        output: -
+
+     scenarios: (100.00%) 3 scenarios, 3000 max VUs, 13m30s max duration (incl. graceful stop):
+              * rampup: Up to 2000.00 iterations/s for 2m0s over 1 stages (maxVUs: 150-1500, exec: run, gracefulStop: 30s)
+              * steady: 2000.00 iterations/s for 10m0s (maxVUs: 300-1500, exec: run, startTime: 2m0s, gracefulStop: 30s)
+              * rampdown: Up to 2000.00 iterations/s for 1m0s over 1 stages (maxVUs: 150-1500, exec: run, startTime: 12m0s, gracefulStop: 30s)
+
+
+running (00m00.4s), 0001/0450 VUs, 4 complete and 0 interrupted iterations
+rampup     [   0% ] 0001/0150 VUs  0m00.4s/2m0s  0016.80 iters/s
+steady   • [   0% ] waiting        1m59.6s      
+rampdown • [   0% ] waiting        11m59.6s     
+
+running (00m01.4s), 0000/0450 VUs, 30 complete and 0 interrupted iterations
+rampup     [   1% ] 0000/0150 VUs  0m01.4s/2m0s  0033.34 iters/s
+steady   • [   0% ] waiting        1m58.6s      
+rampdown • [   0% ] waiting        11m58.6s     
+
+running (00m02.4s), 0003/0450 VUs, 68 complete and 0 interrupted iterations
+rampup     [   2% ] 0003/0150 VUs  0m02.4s/2m0s  0049.71 iters/s
+steady   • [   0% ] waiting        1m57.6s      
+rampdown • [   0% ] waiting        11m57.6s     
+
+running (00m03.4s), 0004/0450 VUs, 125 complete and 0 interrupted iterations
+rampup     [   3% ] 0004/0150 VUs  0m03.4s/2m0s  0066.30 iters/s
+steady   • [   0% ] waiting        1m56.6s      
+rampdown • [   0% ] waiting        11m56.6s     
+
+running (00m04.4s), 0005/0450 VUs, 199 complete and 0 interrupted iterations
+rampup     [   4% ] 0005/0150 VUs  0m04.4s/2m0s  0082.96 iters/s
+steady   • [   0% ] waiting        1m55.6s      
+rampdown • [   0% ] waiting        11m55.6s     
+
+running (00m05.4s), 0004/0450 VUs, 291 complete and 0 interrupted iterations
+rampup     [   5% ] 0004/0150 VUs  0m05.4s/2m0s  0099.50 iters/s
+steady   • [   0% ] waiting        1m54.6s      
+rampdown • [   0% ] waiting        11m54.6s     
+
+running (00m06.4s), 0003/0450 VUs, 400 complete and 0 interrupted iterations
+rampup     [   5% ] 0003/0150 VUs  0m06.4s/2m0s  0116.12 iters/s
+steady   • [   0% ] waiting        1m53.6s      
+rampdown • [   0% ] waiting        11m53.6s     
+
+running (00m07.4s), 0002/0450 VUs, 526 complete and 0 interrupted iterations
+rampup     [   6% ] 0002/0150 VUs  0m07.4s/2m0s  0132.77 iters/s
+steady   • [   0% ] waiting        1m52.6s      
+rampdown • [   0% ] waiting        11m52.6s     
+
+running (00m08.4s), 0005/0450 VUs, 664 complete and 0 interrupted iterations
+rampup     [   7% ] 0005/0150 VUs  0m08.4s/2m0s  0149.35 iters/s
+steady   • [   0% ] waiting        1m51.6s      
+rampdown • [   0% ] waiting        11m51.6s     
+
+running (00m09.4s), 0013/0450 VUs, 813 complete and 0 interrupted iterations
+rampup     [   8% ] 0013/0150 VUs  0m09.4s/2m0s  0165.87 iters/s
+steady   • [   0% ] waiting        1m50.6s      
+rampdown • [   0% ] waiting        11m50.6s     
+
+running (00m10.4s), 0011/0450 VUs, 990 complete and 0 interrupted iterations
+rampup     [   9% ] 0011/0150 VUs  0m10.4s/2m0s  0182.53 iters/s
+steady   • [   0% ] waiting        1m49.6s      
+rampdown • [   0% ] waiting        11m49.6s     
+
+running (00m11.4s), 0016/0450 VUs, 1175 complete and 0 interrupted iterations
+rampup     [  10% ] 0016/0150 VUs  0m11.4s/2m0s  0199.04 iters/s
+steady   • [   0% ] waiting        1m48.6s      
+rampdown • [   0% ] waiting        11m48.6s     
+
+running (00m12.4s), 0035/0450 VUs, 1364 complete and 0 interrupted iterations
+rampup     [  10% ] 0035/0150 VUs  0m12.4s/2m0s  0215.68 iters/s
+steady   • [   0% ] waiting        1m47.6s      
+rampdown • [   0% ] waiting        11m47.6s     
+
+running (00m13.4s), 0011/0450 VUs, 1612 complete and 0 interrupted iterations
+rampup     [  11% ] 0011/0150 VUs  0m13.4s/2m0s  0232.26 iters/s
+steady   • [   0% ] waiting        1m46.6s      
+rampdown • [   0% ] waiting        11m46.6s     
+
+running (00m14.4s), 0026/0450 VUs, 1837 complete and 0 interrupted iterations
+rampup     [  12% ] 0026/0150 VUs  0m14.4s/2m0s  0248.81 iters/s
+steady   • [   0% ] waiting        1m45.6s      
+rampdown • [   0% ] waiting        11m45.6s     
+
+running (00m15.4s), 0018/0450 VUs, 2102 complete and 0 interrupted iterations
+rampup     [  13% ] 0018/0150 VUs  0m15.4s/2m0s  0265.39 iters/s
+steady   • [   0% ] waiting        1m44.6s      
+rampdown • [   0% ] waiting        11m44.6s     
+
+running (00m16.4s), 0020/0450 VUs, 2374 complete and 0 interrupted iterations
+rampup     [  14% ] 0020/0150 VUs  0m16.4s/2m0s  0281.99 iters/s
+steady   • [   0% ] waiting        1m43.6s      
+rampdown • [   0% ] waiting        11m43.6s     
+
+running (00m20.1s), 0038/0450 VUs, 2646 complete and 0 interrupted iterations
+rampup     [  15% ] 0038/0150 VUs  0m17.4s/2m0s  0298.56 iters/s
+steady   • [   0% ] waiting        1m42.6s      
+rampdown • [   0% ] waiting        11m42.6s     
+
+running (00m21.1s), 0041/0450 VUs, 2950 complete and 0 interrupted iterations
+rampup     [  15% ] 0041/0150 VUs  0m18.4s/2m0s  0315.15 iters/s
+steady   • [   0% ] waiting        1m41.6s      
+rampdown • [   0% ] waiting        11m41.6s     
+
+make: *** [Makefile:59: k6-grpc] Error 137

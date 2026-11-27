@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"highload-sis2/internal/apperr"
+	"highload-sis2/internal/fault"
 	"highload-sis2/internal/model"
 	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
 )
 
-const RequestTimeout = 300 * time.Millisecond
+const RequestTimeout = 100 * time.Millisecond
 
 const maxBodyBytes = 64 << 10
 
@@ -24,17 +25,20 @@ type Handler struct {
 	log *slog.Logger
 }
 
-func New(svc *task.Service, secret []byte, log *slog.Logger) http.Handler {
+func New(svc *task.Service, secret []byte, faults fault.Config, log *slog.Logger) http.Handler {
 	h := &Handler{svc: svc, log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/tasks", h.createTask)
+	mux.HandleFunc("GET /v1/tasks", h.listTasks)
 	mux.HandleFunc("GET /v1/tasks/{id}", h.getTask)
 	mux.HandleFunc("PATCH /v1/tasks/{id}", h.updateTask)
 	mux.HandleFunc("DELETE /v1/tasks/{id}", h.deleteTask)
-	mux.HandleFunc("GET /v1/me/tasks", h.listMyTasks)
-	mux.HandleFunc("GET /v1/groups/{id}/tasks", h.listGroupTasks)
 
-	return withTimeout(authMiddleware(secret, h.writeError, mux))
+	var next http.Handler = authMiddleware(secret, h.writeError, mux)
+	if faults.Enabled() {
+		next = faults.HTTPMiddleware(next)
+	}
+	return withTimeout(next)
 }
 
 func NewServer(addr string, handler http.Handler) *http.Server {
@@ -66,7 +70,6 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request) {
 	t, created, err := h.svc.CreateTask(r.Context(), userID, model.CreateInput{
 		Title:          body.Title,
 		Description:    body.Description,
-		GroupID:        body.GroupID,
 		Priority:       body.Priority,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 	})
@@ -115,16 +118,10 @@ func (h *Handler) updateTask(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
-	in := model.UpdateInput{
-		ID:              id,
-		ExpectedVersion: version,
-		Title:           body.Title,
-		Description:     body.Description,
-		Priority:        body.Priority,
-	}
-	if body.Status != nil {
-		s := model.Status(*body.Status)
-		in.Status = &s
+	in, err := mergePatch(id, version, body)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
 	}
 	t, err := h.svc.UpdateTask(r.Context(), userID, in)
 	if err != nil {
@@ -132,6 +129,27 @@ func (h *Handler) updateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeTask(w, http.StatusOK, t)
+}
+
+func mergePatch(id, version int64, body updateTaskJSON) (model.UpdateInput, error) {
+	in := model.UpdateInput{ID: id, ExpectedVersion: version}
+	if body.Title.Null || body.Status.Null || body.Priority.Null {
+		return in, apperr.New(apperr.KindInvalid, "title, status and priority cannot be null")
+	}
+	if body.Title.Set {
+		in.Title = &body.Title.Value
+	}
+	if body.Description.Set {
+		in.Description = &body.Description.Value
+	}
+	if body.Status.Set {
+		s := model.Status(body.Status.Value)
+		in.Status = &s
+	}
+	if body.Priority.Set {
+		in.Priority = &body.Priority.Value
+	}
+	return in, nil
 }
 
 func (h *Handler) deleteTask(w http.ResponseWriter, r *http.Request) {
@@ -148,21 +166,9 @@ func (h *Handler) deleteTask(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) listMyTasks(w http.ResponseWriter, r *http.Request) {
-	h.list(w, r, model.ListFilter{Scope: model.ScopePersonal})
-}
-
-func (h *Handler) listGroupTasks(w http.ResponseWriter, r *http.Request) {
-	gid, err := pathID(r)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	h.list(w, r, model.ListFilter{Scope: model.ScopeGroup, GroupID: gid})
-}
-
-func (h *Handler) list(w http.ResponseWriter, r *http.Request, f model.ListFilter) {
+func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request) {
 	userID, _ := auth.UserID(r.Context())
+	var f model.ListFilter
 	if err := parseListQuery(r, &f); err != nil {
 		h.writeError(w, r, err)
 		return
@@ -230,6 +236,7 @@ func parseIfMatch(v string) (int64, error) {
 
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBodyBytes))
+
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return apperr.Wrap(apperr.KindInvalid, err, "invalid JSON body")
@@ -238,6 +245,7 @@ func decodeJSON(r *http.Request, dst any) error {
 }
 
 func (h *Handler) writeTask(w http.ResponseWriter, code int, t model.Task) {
+
 	w.Header().Set("ETag", `"`+strconv.FormatInt(t.Version, 10)+`"`)
 	writeJSON(w, code, toJSON(t))
 }
@@ -260,6 +268,7 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	code := apperr.HTTPStatus(kind)
 	detail := err.Error()
 	if kind == apperr.KindInternal {
+
 		h.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		detail = ""
 	}

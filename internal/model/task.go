@@ -25,8 +25,7 @@ func (s Status) Valid() bool {
 
 type Task struct {
 	ID          int64
-	AuthorID    int64
-	GroupID     *int64
+	UserID      int64
 	Title       string
 	Description string
 	Status      Status
@@ -39,7 +38,6 @@ type Task struct {
 type CreateInput struct {
 	Title          string
 	Description    string
-	GroupID        *int64
 	Priority       int32
 	IdempotencyKey string
 }
@@ -52,13 +50,6 @@ type UpdateInput struct {
 	Status          *Status
 	Priority        *int32
 }
-
-type Scope int
-
-const (
-	ScopePersonal Scope = iota + 1
-	ScopeGroup
-)
 
 type SortBy int
 
@@ -74,9 +65,7 @@ const (
 )
 
 type ListFilter struct {
-	Scope    Scope
-	AuthorID int64
-	GroupID  int64
+	UserID   int64
 	Statuses []Status
 	SortBy   SortBy
 	PageSize int
@@ -129,11 +118,6 @@ func (in CreateInput) RequestHash() []byte {
 	}
 	writeField([]byte(in.Title))
 	writeField([]byte(in.Description))
-	var gid int64 = -1
-	if in.GroupID != nil {
-		gid = *in.GroupID
-	}
-	_ = binary.Write(h, binary.BigEndian, gid)
 	_ = binary.Write(h, binary.BigEndian, in.Priority)
 	return h.Sum(nil)
 }

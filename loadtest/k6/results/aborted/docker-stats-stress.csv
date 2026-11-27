@@ -1,0 +1,23 @@
+time,container,cpu_percent,mem_usage
+2026-11-27T18:57:43Z,highload-sis2-nginx-1,0.00%,91.88MiB / 9.398GiB
+2026-11-27T18:57:43Z,highload-sis2-task-service-3,0.00%,34.2MiB / 9.398GiB
+2026-11-27T18:57:43Z,highload-sis2-task-service-1,0.00%,34.59MiB / 9.398GiB
+2026-11-27T18:57:43Z,highload-sis2-task-service-2,0.00%,32.53MiB / 9.398GiB
+2026-11-27T18:57:43Z,highload-sis2-postgres-replica-1,7.67%,4.311GiB / 9.398GiB
+2026-11-27T18:57:43Z,highload-sis2-postgres-1,0.24%,1.612GiB / 9.398GiB
+2026-11-27T18:57:43Z,highload-sis2-redis-1,0.49%,13.47MiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-nginx-1,0.00%,91.85MiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-task-service-3,0.00%,34.2MiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-task-service-1,0.03%,34.57MiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-task-service-2,0.00%,32.52MiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-postgres-replica-1,0.28%,4.311GiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-postgres-1,4.34%,1.612GiB / 9.398GiB
+2026-11-27T18:57:50Z,highload-sis2-redis-1,0.55%,13.22MiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-k6-run-0e71f4f9e1f6,79.45%,234.1MiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-nginx-1,27.47%,91.42MiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-task-service-3,55.99%,34.3MiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-task-service-1,58.07%,37.1MiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-task-service-2,52.88%,31.19MiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-postgres-replica-1,48.22%,4.295GiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-postgres-1,283.92%,1.63GiB / 9.398GiB
+2026-11-27T18:57:59Z,highload-sis2-redis-1,36.13%,15.43MiB / 9.398GiB

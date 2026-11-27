@@ -26,8 +26,7 @@ func StatusFromProto(s taskv1.TaskStatus) Status {
 func TaskToProto(t Task) *taskv1.Task {
 	return &taskv1.Task{
 		Id:          t.ID,
-		AuthorId:    t.AuthorID,
-		GroupId:     t.GroupID,
+		UserId:      t.UserID,
 		Title:       t.Title,
 		Description: t.Description,
 		Status:      StatusToProto(t.Status),
@@ -41,8 +40,7 @@ func TaskToProto(t Task) *taskv1.Task {
 func TaskFromProto(p *taskv1.Task) Task {
 	return Task{
 		ID:          p.GetId(),
-		AuthorID:    p.GetAuthorId(),
-		GroupID:     p.GroupId,
+		UserID:      p.GetUserId(),
 		Title:       p.GetTitle(),
 		Description: p.GetDescription(),
 		Status:      StatusFromProto(p.GetStatus()),

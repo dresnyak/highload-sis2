@@ -1,8 +1,5 @@
 // MOCK: there is no separate user/auth service: no sign-up and no passwords.
-// Tokens are issued by cmd/devtoken with the same secret. In production an auth
-// service would issue them after checking the password (argon2id/bcrypt), with a
-// short-lived access token and a refresh token, and services would verify the
-// signature with an asymmetric key (RS256/EdDSA) without knowing the signing secret.
+
 package auth
 
 import (

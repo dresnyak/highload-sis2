@@ -17,22 +17,13 @@ import (
 	"highload-sis2/internal/testinfra"
 )
 
-type fakeGroups map[int64]map[int64]model.Role
-
-func (f fakeGroups) CheckMembership(_ context.Context, groupID, userID int64) (model.Role, error) {
-	if role, ok := f[groupID][userID]; ok {
-		return role, nil
-	}
-	return 0, apperr.New(apperr.KindPermissionDenied, "not a member")
-}
-
-func newService(t *testing.T, groups task.Membership) (*task.Service, *pgxpool.Pool) {
+func newService(t *testing.T) (*task.Service, *pgxpool.Pool) {
 	t.Helper()
 	pool := testinfra.Postgres(t)
 	repo := taskrepo.NewRepo(pool, pool)
 
 	c := cache.New(nil, repo, false, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return task.NewService(repo, c, c, groups), pool
+	return task.NewService(repo, c, c), pool
 }
 
 func countTasks(t *testing.T, pool *pgxpool.Pool) int {
@@ -55,7 +46,7 @@ func requireKind(t *testing.T, err error, want apperr.Kind) {
 }
 
 func TestCreateTaskIdempotent(t *testing.T) {
-	svc, pool := newService(t, fakeGroups{})
+	svc, pool := newService(t)
 	ctx := context.Background()
 	in := model.CreateInput{Title: "write report", Priority: 2, IdempotencyKey: uuid.NewString()}
 
@@ -80,7 +71,7 @@ func TestCreateTaskIdempotent(t *testing.T) {
 }
 
 func TestCreateTaskSameKeyDifferentBody(t *testing.T) {
-	svc, pool := newService(t, fakeGroups{})
+	svc, pool := newService(t)
 	ctx := context.Background()
 	key := uuid.NewString()
 
@@ -95,7 +86,7 @@ func TestCreateTaskSameKeyDifferentBody(t *testing.T) {
 }
 
 func TestUpdateTaskStaleVersion(t *testing.T) {
-	svc, _ := newService(t, fakeGroups{})
+	svc, _ := newService(t)
 	ctx := context.Background()
 	created, _, err := svc.CreateTask(ctx, 1, model.CreateInput{Title: "t", IdempotencyKey: uuid.NewString()})
 	if err != nil {
@@ -116,7 +107,7 @@ func TestUpdateTaskStaleVersion(t *testing.T) {
 }
 
 func TestUpdateTaskClearsDescription(t *testing.T) {
-	svc, _ := newService(t, fakeGroups{})
+	svc, _ := newService(t)
 	ctx := context.Background()
 	created, _, err := svc.CreateTask(ctx, 1, model.CreateInput{Title: "t", Description: "d", IdempotencyKey: uuid.NewString()})
 	if err != nil {
@@ -133,7 +124,7 @@ func TestUpdateTaskClearsDescription(t *testing.T) {
 }
 
 func TestDeleteTaskTwice(t *testing.T) {
-	svc, _ := newService(t, fakeGroups{})
+	svc, _ := newService(t)
 	ctx := context.Background()
 	created, _, err := svc.CreateTask(ctx, 1, model.CreateInput{Title: "t", IdempotencyKey: uuid.NewString()})
 	if err != nil {
@@ -150,35 +141,37 @@ func TestDeleteTaskTwice(t *testing.T) {
 	requireKind(t, err, apperr.KindNotFound)
 }
 
-func TestGroupTasksHiddenFromNonMembers(t *testing.T) {
-	const groupID, member, outsider = 10, 1, 2
-	svc, _ := newService(t, fakeGroups{groupID: {member: model.RoleMember}})
+func TestOtherUsersTaskIsNotFound(t *testing.T) {
+	const owner, stranger = 1, 2
+	svc, _ := newService(t)
 	ctx := context.Background()
-
-	gid := int64(groupID)
-	created, _, err := svc.CreateTask(ctx, member, model.CreateInput{Title: "shared", GroupID: &gid, IdempotencyKey: uuid.NewString()})
+	created, _, err := svc.CreateTask(ctx, owner, model.CreateInput{Title: "private", IdempotencyKey: uuid.NewString()})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := svc.ListTasks(ctx, member, model.ListFilter{Scope: model.ScopeGroup, GroupID: groupID})
+	_, err = svc.GetTask(ctx, stranger, created.ID)
+	requireKind(t, err, apperr.KindNotFound)
+	title := "hijack"
+	_, err = svc.UpdateTask(ctx, stranger, model.UpdateInput{ID: created.ID, ExpectedVersion: 1, Title: &title})
+	requireKind(t, err, apperr.KindNotFound)
+	err = svc.DeleteTask(ctx, stranger, created.ID)
+	requireKind(t, err, apperr.KindNotFound)
+
+	res, err := svc.ListTasks(ctx, stranger, model.ListFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tasks) != 1 {
-		t.Fatalf("member sees %d tasks, want 1", len(res.Tasks))
+	if len(res.Tasks) != 0 {
+		t.Fatalf("stranger lists %d tasks, want 0", len(res.Tasks))
 	}
-
-	_, err = svc.ListTasks(ctx, outsider, model.ListFilter{Scope: model.ScopeGroup, GroupID: groupID})
-	requireKind(t, err, apperr.KindPermissionDenied)
-	_, err = svc.GetTask(ctx, outsider, created.ID)
-	requireKind(t, err, apperr.KindPermissionDenied)
-	_, _, err = svc.CreateTask(ctx, outsider, model.CreateInput{Title: "x", GroupID: &gid, IdempotencyKey: uuid.NewString()})
-	requireKind(t, err, apperr.KindPermissionDenied)
+	if _, err := svc.GetTask(ctx, owner, created.ID); err != nil {
+		t.Fatalf("owner must still see the task: %v", err)
+	}
 }
 
 func TestListTasksKeysetPagination(t *testing.T) {
-	svc, _ := newService(t, fakeGroups{})
+	svc, _ := newService(t)
 	ctx := context.Background()
 	for i := range 5 {
 		_, _, err := svc.CreateTask(ctx, 1, model.CreateInput{Title: "t", Priority: int32(i % 4), IdempotencyKey: uuid.NewString()})
@@ -188,7 +181,7 @@ func TestListTasksKeysetPagination(t *testing.T) {
 	}
 
 	var seen []model.Task
-	f := model.ListFilter{Scope: model.ScopePersonal, PageSize: 2}
+	f := model.ListFilter{PageSize: 2}
 	for {
 		res, err := svc.ListTasks(ctx, 1, f)
 		if err != nil {

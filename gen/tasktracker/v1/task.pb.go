@@ -10,6 +10,7 @@ import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -22,52 +23,55 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type Scope int32
+type TaskStatus int32
 
 const (
-	Scope_SCOPE_UNSPECIFIED Scope = 0
-	Scope_SCOPE_PERSONAL    Scope = 1
-	Scope_SCOPE_GROUP       Scope = 2
+	TaskStatus_TASK_STATUS_UNSPECIFIED TaskStatus = 0
+	TaskStatus_TASK_STATUS_PLANNED     TaskStatus = 1
+	TaskStatus_TASK_STATUS_IN_PROGRESS TaskStatus = 2
+	TaskStatus_TASK_STATUS_COMPLETED   TaskStatus = 3
 )
 
-// Enum value maps for Scope.
+// Enum value maps for TaskStatus.
 var (
-	Scope_name = map[int32]string{
-		0: "SCOPE_UNSPECIFIED",
-		1: "SCOPE_PERSONAL",
-		2: "SCOPE_GROUP",
+	TaskStatus_name = map[int32]string{
+		0: "TASK_STATUS_UNSPECIFIED",
+		1: "TASK_STATUS_PLANNED",
+		2: "TASK_STATUS_IN_PROGRESS",
+		3: "TASK_STATUS_COMPLETED",
 	}
-	Scope_value = map[string]int32{
-		"SCOPE_UNSPECIFIED": 0,
-		"SCOPE_PERSONAL":    1,
-		"SCOPE_GROUP":       2,
+	TaskStatus_value = map[string]int32{
+		"TASK_STATUS_UNSPECIFIED": 0,
+		"TASK_STATUS_PLANNED":     1,
+		"TASK_STATUS_IN_PROGRESS": 2,
+		"TASK_STATUS_COMPLETED":   3,
 	}
 )
 
-func (x Scope) Enum() *Scope {
-	p := new(Scope)
+func (x TaskStatus) Enum() *TaskStatus {
+	p := new(TaskStatus)
 	*p = x
 	return p
 }
 
-func (x Scope) String() string {
+func (x TaskStatus) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (Scope) Descriptor() protoreflect.EnumDescriptor {
+func (TaskStatus) Descriptor() protoreflect.EnumDescriptor {
 	return file_tasktracker_v1_task_proto_enumTypes[0].Descriptor()
 }
 
-func (Scope) Type() protoreflect.EnumType {
+func (TaskStatus) Type() protoreflect.EnumType {
 	return &file_tasktracker_v1_task_proto_enumTypes[0]
 }
 
-func (x Scope) Number() protoreflect.EnumNumber {
+func (x TaskStatus) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use Scope.Descriptor instead.
-func (Scope) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use TaskStatus.Descriptor instead.
+func (TaskStatus) EnumDescriptor() ([]byte, []int) {
 	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{0}
 }
 
@@ -120,20 +124,127 @@ func (SortBy) EnumDescriptor() ([]byte, []int) {
 	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{1}
 }
 
+type Task struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	UserId        int64                  `protobuf:"varint,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	Status        TaskStatus             `protobuf:"varint,5,opt,name=status,proto3,enum=tasktracker.v1.TaskStatus" json:"status,omitempty"`
+	Priority      int32                  `protobuf:"varint,6,opt,name=priority,proto3" json:"priority,omitempty"` // 0..3, 3 is the highest
+	Version       int64                  `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`   // for optimistic locking
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Task) Reset() {
+	*x = Task{}
+	mi := &file_tasktracker_v1_task_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Task) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Task) ProtoMessage() {}
+
+func (x *Task) ProtoReflect() protoreflect.Message {
+	mi := &file_tasktracker_v1_task_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Task.ProtoReflect.Descriptor instead.
+func (*Task) Descriptor() ([]byte, []int) {
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Task) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Task) GetUserId() int64 {
+	if x != nil {
+		return x.UserId
+	}
+	return 0
+}
+
+func (x *Task) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Task) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Task) GetStatus() TaskStatus {
+	if x != nil {
+		return x.Status
+	}
+	return TaskStatus_TASK_STATUS_UNSPECIFIED
+}
+
+func (x *Task) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
+func (x *Task) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *Task) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *Task) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
 type CreateTaskRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Title          string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
 	Description    string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	GroupId        *int64                 `protobuf:"varint,3,opt,name=group_id,json=groupId,proto3,oneof" json:"group_id,omitempty"`
-	Priority       int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
-	IdempotencyKey string                 `protobuf:"bytes,5,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	Priority       int32                  `protobuf:"varint,3,opt,name=priority,proto3" json:"priority,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"` // UUID generated by the client; required
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateTaskRequest) Reset() {
 	*x = CreateTaskRequest{}
-	mi := &file_tasktracker_v1_task_proto_msgTypes[0]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -145,7 +256,7 @@ func (x *CreateTaskRequest) String() string {
 func (*CreateTaskRequest) ProtoMessage() {}
 
 func (x *CreateTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tasktracker_v1_task_proto_msgTypes[0]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -158,7 +269,7 @@ func (x *CreateTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTaskRequest.ProtoReflect.Descriptor instead.
 func (*CreateTaskRequest) Descriptor() ([]byte, []int) {
-	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{0}
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *CreateTaskRequest) GetTitle() string {
@@ -173,13 +284,6 @@ func (x *CreateTaskRequest) GetDescription() string {
 		return x.Description
 	}
 	return ""
-}
-
-func (x *CreateTaskRequest) GetGroupId() int64 {
-	if x != nil && x.GroupId != nil {
-		return *x.GroupId
-	}
-	return 0
 }
 
 func (x *CreateTaskRequest) GetPriority() int32 {
@@ -199,18 +303,19 @@ func (x *CreateTaskRequest) GetIdempotencyKey() string {
 type UpdateTaskRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	ExpectedVersion int64                  `protobuf:"varint,2,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
-	Title           *string                `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Description     *string                `protobuf:"bytes,4,opt,name=description,proto3,oneof" json:"description,omitempty"`
-	Status          *TaskStatus            `protobuf:"varint,5,opt,name=status,proto3,enum=tasktracker.v1.TaskStatus,oneof" json:"status,omitempty"`
-	Priority        *int32                 `protobuf:"varint,6,opt,name=priority,proto3,oneof" json:"priority,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	ExpectedVersion int64                  `protobuf:"varint,2,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"` // required
+	// presence = "the field was sent"
+	Title         *string     `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Description   *string     `protobuf:"bytes,4,opt,name=description,proto3,oneof" json:"description,omitempty"` // "" clears the description
+	Status        *TaskStatus `protobuf:"varint,5,opt,name=status,proto3,enum=tasktracker.v1.TaskStatus,oneof" json:"status,omitempty"`
+	Priority      *int32      `protobuf:"varint,6,opt,name=priority,proto3,oneof" json:"priority,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateTaskRequest) Reset() {
 	*x = UpdateTaskRequest{}
-	mi := &file_tasktracker_v1_task_proto_msgTypes[1]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -222,7 +327,7 @@ func (x *UpdateTaskRequest) String() string {
 func (*UpdateTaskRequest) ProtoMessage() {}
 
 func (x *UpdateTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tasktracker_v1_task_proto_msgTypes[1]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -235,7 +340,7 @@ func (x *UpdateTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTaskRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTaskRequest) Descriptor() ([]byte, []int) {
-	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{1}
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *UpdateTaskRequest) GetId() int64 {
@@ -282,19 +387,17 @@ func (x *UpdateTaskRequest) GetPriority() int32 {
 
 type ListTasksRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scope         Scope                  `protobuf:"varint,1,opt,name=scope,proto3,enum=tasktracker.v1.Scope" json:"scope,omitempty"`
-	GroupId       *int64                 `protobuf:"varint,2,opt,name=group_id,json=groupId,proto3,oneof" json:"group_id,omitempty"`
-	Statuses      []TaskStatus           `protobuf:"varint,3,rep,packed,name=statuses,proto3,enum=tasktracker.v1.TaskStatus" json:"statuses,omitempty"`
-	SortBy        SortBy                 `protobuf:"varint,4,opt,name=sort_by,json=sortBy,proto3,enum=tasktracker.v1.SortBy" json:"sort_by,omitempty"`
-	PageSize      int32                  `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string                 `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	Statuses      []TaskStatus           `protobuf:"varint,1,rep,packed,name=statuses,proto3,enum=tasktracker.v1.TaskStatus" json:"statuses,omitempty"`
+	SortBy        SortBy                 `protobuf:"varint,2,opt,name=sort_by,json=sortBy,proto3,enum=tasktracker.v1.SortBy" json:"sort_by,omitempty"` // PRIORITY by default
+	PageSize      int32                  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`                      // 50 by default, at most 100
+	PageToken     string                 `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`                    // keyset cursor from next_page_token
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListTasksRequest) Reset() {
 	*x = ListTasksRequest{}
-	mi := &file_tasktracker_v1_task_proto_msgTypes[2]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -306,7 +409,7 @@ func (x *ListTasksRequest) String() string {
 func (*ListTasksRequest) ProtoMessage() {}
 
 func (x *ListTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tasktracker_v1_task_proto_msgTypes[2]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -319,21 +422,7 @@ func (x *ListTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTasksRequest.ProtoReflect.Descriptor instead.
 func (*ListTasksRequest) Descriptor() ([]byte, []int) {
-	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *ListTasksRequest) GetScope() Scope {
-	if x != nil {
-		return x.Scope
-	}
-	return Scope_SCOPE_UNSPECIFIED
-}
-
-func (x *ListTasksRequest) GetGroupId() int64 {
-	if x != nil && x.GroupId != nil {
-		return *x.GroupId
-	}
-	return 0
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListTasksRequest) GetStatuses() []TaskStatus {
@@ -374,7 +463,7 @@ type ListTasksResponse struct {
 
 func (x *ListTasksResponse) Reset() {
 	*x = ListTasksResponse{}
-	mi := &file_tasktracker_v1_task_proto_msgTypes[3]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -386,7 +475,7 @@ func (x *ListTasksResponse) String() string {
 func (*ListTasksResponse) ProtoMessage() {}
 
 func (x *ListTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tasktracker_v1_task_proto_msgTypes[3]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -399,7 +488,7 @@ func (x *ListTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTasksResponse.ProtoReflect.Descriptor instead.
 func (*ListTasksResponse) Descriptor() ([]byte, []int) {
-	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{3}
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListTasksResponse) GetTasks() []*Task {
@@ -425,7 +514,7 @@ type GetTaskRequest struct {
 
 func (x *GetTaskRequest) Reset() {
 	*x = GetTaskRequest{}
-	mi := &file_tasktracker_v1_task_proto_msgTypes[4]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -437,7 +526,7 @@ func (x *GetTaskRequest) String() string {
 func (*GetTaskRequest) ProtoMessage() {}
 
 func (x *GetTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tasktracker_v1_task_proto_msgTypes[4]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -450,7 +539,7 @@ func (x *GetTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskRequest.ProtoReflect.Descriptor instead.
 func (*GetTaskRequest) Descriptor() ([]byte, []int) {
-	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{4}
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetTaskRequest) GetId() int64 {
@@ -469,7 +558,7 @@ type DeleteTaskRequest struct {
 
 func (x *DeleteTaskRequest) Reset() {
 	*x = DeleteTaskRequest{}
-	mi := &file_tasktracker_v1_task_proto_msgTypes[5]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +570,7 @@ func (x *DeleteTaskRequest) String() string {
 func (*DeleteTaskRequest) ProtoMessage() {}
 
 func (x *DeleteTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tasktracker_v1_task_proto_msgTypes[5]
+	mi := &file_tasktracker_v1_task_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +583,7 @@ func (x *DeleteTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTaskRequest.ProtoReflect.Descriptor instead.
 func (*DeleteTaskRequest) Descriptor() ([]byte, []int) {
-	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{5}
+	return file_tasktracker_v1_task_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DeleteTaskRequest) GetId() int64 {
@@ -508,14 +597,24 @@ var File_tasktracker_v1_task_proto protoreflect.FileDescriptor
 
 const file_tasktracker_v1_task_proto_rawDesc = "" +
 	"\n" +
-	"\x19tasktracker/v1/task.proto\x12\x0etasktracker.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1btasktracker/v1/common.proto\"\xbd\x01\n" +
+	"\x19tasktracker/v1/task.proto\x12\x0etasktracker.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc7\x02\n" +
+	"\x04Task\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x17\n" +
+	"\auser_id\x18\x02 \x01(\x03R\x06userId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x122\n" +
+	"\x06status\x18\x05 \x01(\x0e2\x1a.tasktracker.v1.TaskStatusR\x06status\x12\x1a\n" +
+	"\bpriority\x18\x06 \x01(\x05R\bpriority\x12\x18\n" +
+	"\aversion\x18\a \x01(\x03R\aversion\x129\n" +
+	"\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x90\x01\n" +
 	"\x11CreateTaskRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1e\n" +
-	"\bgroup_id\x18\x03 \x01(\x03H\x00R\agroupId\x88\x01\x01\x12\x1a\n" +
-	"\bpriority\x18\x04 \x01(\x05R\bpriority\x12'\n" +
-	"\x0fidempotency_key\x18\x05 \x01(\tR\x0eidempotencyKeyB\v\n" +
-	"\t_group_id\"\x9c\x02\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1a\n" +
+	"\bpriority\x18\x03 \x01(\x05R\bpriority\x12'\n" +
+	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\"\x9c\x02\n" +
 	"\x11UpdateTaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12)\n" +
 	"\x10expected_version\x18\x02 \x01(\x03R\x0fexpectedVersion\x12\x19\n" +
@@ -526,27 +625,26 @@ const file_tasktracker_v1_task_proto_rawDesc = "" +
 	"\x06_titleB\x0e\n" +
 	"\f_descriptionB\t\n" +
 	"\a_statusB\v\n" +
-	"\t_priority\"\x91\x02\n" +
-	"\x10ListTasksRequest\x12+\n" +
-	"\x05scope\x18\x01 \x01(\x0e2\x15.tasktracker.v1.ScopeR\x05scope\x12\x1e\n" +
-	"\bgroup_id\x18\x02 \x01(\x03H\x00R\agroupId\x88\x01\x01\x126\n" +
-	"\bstatuses\x18\x03 \x03(\x0e2\x1a.tasktracker.v1.TaskStatusR\bstatuses\x12/\n" +
-	"\asort_by\x18\x04 \x01(\x0e2\x16.tasktracker.v1.SortByR\x06sortBy\x12\x1b\n" +
-	"\tpage_size\x18\x05 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\t_priority\"\xb7\x01\n" +
+	"\x10ListTasksRequest\x126\n" +
+	"\bstatuses\x18\x01 \x03(\x0e2\x1a.tasktracker.v1.TaskStatusR\bstatuses\x12/\n" +
+	"\asort_by\x18\x02 \x01(\x0e2\x16.tasktracker.v1.SortByR\x06sortBy\x12\x1b\n" +
+	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x06 \x01(\tR\tpageTokenB\v\n" +
-	"\t_group_id\"g\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"g\n" +
 	"\x11ListTasksResponse\x12*\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x14.tasktracker.v1.TaskR\x05tasks\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\" \n" +
 	"\x0eGetTaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"#\n" +
 	"\x11DeleteTaskRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id*C\n" +
-	"\x05Scope\x12\x15\n" +
-	"\x11SCOPE_UNSPECIFIED\x10\x00\x12\x12\n" +
-	"\x0eSCOPE_PERSONAL\x10\x01\x12\x0f\n" +
-	"\vSCOPE_GROUP\x10\x02*O\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id*z\n" +
+	"\n" +
+	"TaskStatus\x12\x1b\n" +
+	"\x17TASK_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13TASK_STATUS_PLANNED\x10\x01\x12\x1b\n" +
+	"\x17TASK_STATUS_IN_PROGRESS\x10\x02\x12\x19\n" +
+	"\x15TASK_STATUS_COMPLETED\x10\x03*O\n" +
 	"\x06SortBy\x12\x17\n" +
 	"\x13SORT_BY_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10SORT_BY_PRIORITY\x10\x01\x12\x16\n" +
@@ -574,41 +672,43 @@ func file_tasktracker_v1_task_proto_rawDescGZIP() []byte {
 }
 
 var file_tasktracker_v1_task_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_tasktracker_v1_task_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_tasktracker_v1_task_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_tasktracker_v1_task_proto_goTypes = []any{
-	(Scope)(0),                // 0: tasktracker.v1.Scope
-	(SortBy)(0),               // 1: tasktracker.v1.SortBy
-	(*CreateTaskRequest)(nil), // 2: tasktracker.v1.CreateTaskRequest
-	(*UpdateTaskRequest)(nil), // 3: tasktracker.v1.UpdateTaskRequest
-	(*ListTasksRequest)(nil),  // 4: tasktracker.v1.ListTasksRequest
-	(*ListTasksResponse)(nil), // 5: tasktracker.v1.ListTasksResponse
-	(*GetTaskRequest)(nil),    // 6: tasktracker.v1.GetTaskRequest
-	(*DeleteTaskRequest)(nil), // 7: tasktracker.v1.DeleteTaskRequest
-	(TaskStatus)(0),           // 8: tasktracker.v1.TaskStatus
-	(*Task)(nil),              // 9: tasktracker.v1.Task
-	(*emptypb.Empty)(nil),     // 10: google.protobuf.Empty
+	(TaskStatus)(0),               // 0: tasktracker.v1.TaskStatus
+	(SortBy)(0),                   // 1: tasktracker.v1.SortBy
+	(*Task)(nil),                  // 2: tasktracker.v1.Task
+	(*CreateTaskRequest)(nil),     // 3: tasktracker.v1.CreateTaskRequest
+	(*UpdateTaskRequest)(nil),     // 4: tasktracker.v1.UpdateTaskRequest
+	(*ListTasksRequest)(nil),      // 5: tasktracker.v1.ListTasksRequest
+	(*ListTasksResponse)(nil),     // 6: tasktracker.v1.ListTasksResponse
+	(*GetTaskRequest)(nil),        // 7: tasktracker.v1.GetTaskRequest
+	(*DeleteTaskRequest)(nil),     // 8: tasktracker.v1.DeleteTaskRequest
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),         // 10: google.protobuf.Empty
 }
 var file_tasktracker_v1_task_proto_depIdxs = []int32{
-	8,  // 0: tasktracker.v1.UpdateTaskRequest.status:type_name -> tasktracker.v1.TaskStatus
-	0,  // 1: tasktracker.v1.ListTasksRequest.scope:type_name -> tasktracker.v1.Scope
-	8,  // 2: tasktracker.v1.ListTasksRequest.statuses:type_name -> tasktracker.v1.TaskStatus
-	1,  // 3: tasktracker.v1.ListTasksRequest.sort_by:type_name -> tasktracker.v1.SortBy
-	9,  // 4: tasktracker.v1.ListTasksResponse.tasks:type_name -> tasktracker.v1.Task
-	2,  // 5: tasktracker.v1.TaskService.CreateTask:input_type -> tasktracker.v1.CreateTaskRequest
-	6,  // 6: tasktracker.v1.TaskService.GetTask:input_type -> tasktracker.v1.GetTaskRequest
-	4,  // 7: tasktracker.v1.TaskService.ListTasks:input_type -> tasktracker.v1.ListTasksRequest
-	3,  // 8: tasktracker.v1.TaskService.UpdateTask:input_type -> tasktracker.v1.UpdateTaskRequest
-	7,  // 9: tasktracker.v1.TaskService.DeleteTask:input_type -> tasktracker.v1.DeleteTaskRequest
-	9,  // 10: tasktracker.v1.TaskService.CreateTask:output_type -> tasktracker.v1.Task
-	9,  // 11: tasktracker.v1.TaskService.GetTask:output_type -> tasktracker.v1.Task
-	5,  // 12: tasktracker.v1.TaskService.ListTasks:output_type -> tasktracker.v1.ListTasksResponse
-	9,  // 13: tasktracker.v1.TaskService.UpdateTask:output_type -> tasktracker.v1.Task
-	10, // 14: tasktracker.v1.TaskService.DeleteTask:output_type -> google.protobuf.Empty
-	10, // [10:15] is the sub-list for method output_type
-	5,  // [5:10] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	0,  // 0: tasktracker.v1.Task.status:type_name -> tasktracker.v1.TaskStatus
+	9,  // 1: tasktracker.v1.Task.created_at:type_name -> google.protobuf.Timestamp
+	9,  // 2: tasktracker.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: tasktracker.v1.UpdateTaskRequest.status:type_name -> tasktracker.v1.TaskStatus
+	0,  // 4: tasktracker.v1.ListTasksRequest.statuses:type_name -> tasktracker.v1.TaskStatus
+	1,  // 5: tasktracker.v1.ListTasksRequest.sort_by:type_name -> tasktracker.v1.SortBy
+	2,  // 6: tasktracker.v1.ListTasksResponse.tasks:type_name -> tasktracker.v1.Task
+	3,  // 7: tasktracker.v1.TaskService.CreateTask:input_type -> tasktracker.v1.CreateTaskRequest
+	7,  // 8: tasktracker.v1.TaskService.GetTask:input_type -> tasktracker.v1.GetTaskRequest
+	5,  // 9: tasktracker.v1.TaskService.ListTasks:input_type -> tasktracker.v1.ListTasksRequest
+	4,  // 10: tasktracker.v1.TaskService.UpdateTask:input_type -> tasktracker.v1.UpdateTaskRequest
+	8,  // 11: tasktracker.v1.TaskService.DeleteTask:input_type -> tasktracker.v1.DeleteTaskRequest
+	2,  // 12: tasktracker.v1.TaskService.CreateTask:output_type -> tasktracker.v1.Task
+	2,  // 13: tasktracker.v1.TaskService.GetTask:output_type -> tasktracker.v1.Task
+	6,  // 14: tasktracker.v1.TaskService.ListTasks:output_type -> tasktracker.v1.ListTasksResponse
+	2,  // 15: tasktracker.v1.TaskService.UpdateTask:output_type -> tasktracker.v1.Task
+	10, // 16: tasktracker.v1.TaskService.DeleteTask:output_type -> google.protobuf.Empty
+	12, // [12:17] is the sub-list for method output_type
+	7,  // [7:12] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_tasktracker_v1_task_proto_init() }
@@ -616,9 +716,6 @@ func file_tasktracker_v1_task_proto_init() {
 	if File_tasktracker_v1_task_proto != nil {
 		return
 	}
-	file_tasktracker_v1_common_proto_init()
-	file_tasktracker_v1_task_proto_msgTypes[0].OneofWrappers = []any{}
-	file_tasktracker_v1_task_proto_msgTypes[1].OneofWrappers = []any{}
 	file_tasktracker_v1_task_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -626,7 +723,7 @@ func file_tasktracker_v1_task_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tasktracker_v1_task_proto_rawDesc), len(file_tasktracker_v1_task_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

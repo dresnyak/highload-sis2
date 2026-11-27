@@ -1,0 +1,45 @@
+ Container highload-sis2-k6-run-0e71f4f9e1f6 Creating 
+ Container highload-sis2-k6-run-0e71f4f9e1f6 Created 
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /scripts/stress.js
+ web dashboard: http://127.0.0.1:5665
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 1500 max VUs, 19m30s max duration (incl. graceful stop):
+              * stress: Up to 6000.00 iterations/s for 19m0s over 12 stages (maxVUs: 300-1500, exec: run, gracefulStop: 30s)
+
+
+running (00m00.6s), 0009/0300 VUs, 299 complete and 0 interrupted iterations
+stress   [   0% ] 0009/0300 VUs  00m00.6s/19m0s  0500.00 iters/s
+
+running (00m01.6s), 0014/0300 VUs, 794 complete and 0 interrupted iterations
+stress   [   0% ] 0014/0300 VUs  00m01.6s/19m0s  0500.00 iters/s
+
+running (00m02.6s), 0062/0300 VUs, 1244 complete and 0 interrupted iterations
+stress   [   0% ] 0062/0300 VUs  00m02.6s/19m0s  0500.00 iters/s
+
+running (00m03.6s), 0018/0300 VUs, 1790 complete and 0 interrupted iterations
+stress   [   0% ] 0018/0300 VUs  00m03.6s/19m0s  0500.00 iters/s
+
+running (00m04.6s), 0013/0300 VUs, 2294 complete and 0 interrupted iterations
+stress   [   0% ] 0013/0300 VUs  00m04.6s/19m0s  0500.00 iters/s
+
+running (00m05.6s), 0011/0300 VUs, 2796 complete and 0 interrupted iterations
+stress   [   0% ] 0011/0300 VUs  00m05.6s/19m0s  0500.00 iters/s
+
+running (00m06.6s), 0012/0300 VUs, 3296 complete and 0 interrupted iterations
+stress   [   1% ] 0012/0300 VUs  00m06.6s/19m0s  0500.00 iters/s
+
+running (00m07.6s), 0016/0300 VUs, 3792 complete and 0 interrupted iterations
+stress   [   1% ] 0016/0300 VUs  00m07.6s/19m0s  0500.00 iters/s
+
+running (00m11.4s), 0015/0300 VUs, 4293 complete and 0 interrupted iterations
+stress   [   1% ] 0015/0300 VUs  00m08.6s/19m0s  0500.00 iters/s
