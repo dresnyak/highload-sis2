@@ -1,335 +1,299 @@
-# Task Tracker — SIS #2: реализация протокола
+# SIS #2 Report: Task Tracker — Protocol Implementation and Load Testing
 
-Учебный проект KBTU, курс Backend for Highloaded Environment. Задание SIS #2: реализовать интерфейс
-сервиса на протоколе, выбранном в SIS #1, с идемпотентностью, таймаутами и ретраями, и измерить
-результат относительно REST/JSON baseline. Реализация на **Go** (язык согласован с преподавателем).
-Дизайн SIS #1: пользователь создаёт, изменяет и удаляет свои задачи (статусы `planned`, `in_progress`,
-`completed`), сортирует их по приоритету или дате; 2 000 RPS, 1 млн пользователей, p99 < 100 мс, 99,9%.
+**Course:** Backend for Highloaded Environment (KBTU)
+**Topic:** T3 — Task Tracker
+**Language:** Go (agreed with the instructor instead of Java)
 
-Подробные результаты и разбор запросов — [docs/results.md](docs/results.md), журнал оптимизаций —
-[loadtest/k6/results/tuning-log.md](loadtest/k6/results/tuning-log.md), решения — [docs/adr](docs/adr),
-вопросы к защите — [docs/defense-notes.md](docs/defense-notes.md).
+## 1. Introduction
 
-## Требование → цель → получено
+In SIS #1 I designed a Task Tracker API. A user can create, update and delete their own tasks, a task
+has a status (`planned`, `in_progress`, `completed`), and the list of tasks can be sorted by priority
+or by creation date. The non-functional requirements from the board were:
 
-Зачётные прогоны `load.js` (REST) и `grpc-load.js`: 10 минут на 2 000 RPS, данные 1 000 000 × 10 задач,
-`CACHE_ENABLED=true`, без fault injection. Машина: Ryzen 5 4600H (6 ядер), k6 и весь стек на ней же.
+| ID | Requirement | Target |
+|---|---|---|
+| NFR-1 | Peak load | 2,000 RPS |
+| NFR-2 | Read / write ratio | 80% / 20%, most writes are task creation |
+| NFR-3 | Users | 1,000,000 |
+| NFR-4 | Latency | p99 < 100 ms |
+| NFR-5 | Availability | 99.9% (error rate < 0.1%) |
+| NFR-6 | Consistency | eventual consistency for replicas, read-your-writes for the author |
+| NFR-7 | Scaling | horizontal scaling of the service, primary/replica database |
 
-| ID | Требование | Цель | Получено | Выполнено |
-|---|---|---|---|---|
-| NFR-1 | Пиковая нагрузка | 2 000 RPS (≥ 1 960) | REST 1 907, gRPC 1 844 RPS | нет |
-| NFR-2 | Чтение / запись | 80% / 20%, 80% записи — создание | 80,0% / 20,0%, создание 80,0% | да |
-| NFR-3 | Пользователи | 1 000 000 | 1 000 000 × 10 задач, выбор равномерно из всего диапазона | да |
-| NFR-4 | Латентность | p99 < 100 мс | REST 464 мс, gRPC 943 мс; **на 1 000 RPS — 18,8 мс** | нет (на 2 000 RPS) |
-| NFR-5 | Доступность | ошибок < 0,1% | REST 19,1%, gRPC 0,26%; на 1 000 RPS — 0% | нет (на 2 000 RPS) |
-| NFR-6 | Согласованность | read-your-writes для автора | `TestReadYourWrites` проходит | да |
-| NFR-7 | Масштабирование | N экземпляров за балансировщиком, primary/replica | 3 × task-service за nginx (L7), streaming replica | да |
+The goal of SIS #2 was to implement this service using the protocol I chose in SIS #1, add
+idempotency, timeouts and retries, and then measure how the system behaves compared to a REST/JSON
+baseline. In this report I describe what I built, how I tested it, what results I got and what
+problems I ran into along the way.
 
-**Цель 2 000 RPS на этой машине не достигнута.** Максимум, при котором выполняются и p99 < 100 мс, и
-доля ошибок < 0,1%, — **1 000 RPS** (stress.js). Узкое место — CPU одной машины с 6 ядрами: на
-2 000 RPS контейнеры занимают ~830% из 1 200%, на 3 000+ упираются в потолок ~1 000%, и до 3,75
-ядра из них забирает сам генератор нагрузки k6. Запросы к БД выполняются за 0,1–0,3 мс по индексам
-(`EXPLAIN ANALYZE` — [docs/results.md §4](docs/results.md#4-explain-analyze-по-каждому-запросу)).
-Доказательства и путь к этому выводу — [docs/results.md §3.3](docs/results.md#33-stressjs--точка-отказа).
+## 2. Protocol choice
 
-## Архитектура
+I chose **gRPC over HTTP/2 with Protocol Buffers** for the internal API of the task service, and kept
+**REST/JSON** for browser clients and as the baseline. My main reasons were:
+
+- **Latency budget.** With p99 < 100 ms there is not much room. Protobuf messages are smaller than
+  JSON because field names are not sent, and HTTP/2 multiplexes many calls over one connection.
+- **Deadlines are part of the protocol.** The client sends `grpc-timeout`, and the server gets it in
+  the request context. I pass the same context to Redis and PostgreSQL, so the server does not start
+  work the client will not wait for.
+- **Retries can be configured declaratively** in the service config instead of writing loops by hand.
+- **Strict contract.** The `.proto` file generates both the client and the server code.
+
+I did not choose WebSocket, because there is no real-time push in the requirements: every operation
+is a simple request and response.
+
+The trade-offs are that gRPC does not work directly from a browser, binary traffic is harder to debug
+(I enabled gRPC reflection so `grpcurl` works), and HTTP/2 connections are long-lived, so they need an
+L7 load balancer. I used nginx with `grpc_pass`, which balances every call instead of every connection.
+
+## 3. Architecture
 
 ```mermaid
 flowchart LR
-    client["Клиент / k6"]
-    gw["API Gateway<br/>MOCK: опущен"]
-    nginx["nginx (L7)<br/>REST :8080 · gRPC :9090 (grpc_pass)"]
-    subgraph svc["task-service × 3"]
-        rest["REST :8080<br/>JWT middleware"]
-        grpcs["gRPC :9090<br/>JWT interceptor"]
-        core["task.Service"]
-        cache["read-through cache"]
-    end
-    auth["auth-сервис<br/>MOCK: cmd/devtoken"]
-    redis[("Redis 7")]
-    pgp[("PostgreSQL 16 primary<br/>запись")]
-    pgr[("PostgreSQL 16 replica<br/>чтение, streaming")]
-
-    client -. "целевая архитектура" .-> gw
-    client --> nginx
-    nginx --> rest & grpcs
-    rest --> core
-    grpcs --> core
-    core --> cache
-    cache --> redis
-    cache -- "промах" --> pgr
-    cache -- "окно read-your-writes" --> pgp
-    core -- "запись" --> pgp
-    pgp -- "WAL" --> pgr
-    auth -. "JWT (HS256)" .-> client
+    client["Client / k6"] --> nginx["nginx (L7)"]
+    nginx --> ts["task-service x3<br/>REST :8080, gRPC :9090"]
+    ts --> redis[("Redis<br/>read-through cache")]
+    ts -- writes --> pg[("PostgreSQL primary")]
+    ts -- reads --> rep[("PostgreSQL replica")]
+    pg -- "streaming replication" --> rep
 ```
 
-## Быстрый старт
+Both REST and gRPC handlers call the same service layer, so the only difference between them is the
+transport and the data format. This was important to me because otherwise a comparison between them
+would not be fair.
 
-```bash
-cp .env.example .env
-docker compose up -d --build          # postgres + replica, redis, nginx, task-service × 3
-go run ./cmd/seed                     # 1 000 000 пользователей × 10 задач (~3,5 мин на SSD)
-make prewarm                          # загрузить рабочий набор в shared_buffers
-export JWT_SECRET=change-me-dev-secret
-TOKEN=$(go run ./cmd/devtoken -user 42)
-```
+Some parts are mocked, as allowed by the assignment:
 
-REST:
+- **Auth service:** there is no registration and no passwords. A small tool (`cmd/devtoken`) prints a
+  JWT, and k6 signs tokens itself with the same secret, because generating one million tokens in
+  advance would not be practical.
+- **API Gateway:** clients go straight to nginx.
 
-```bash
-curl -s -X POST localhost:8080/v1/tasks -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: $(uuidgen)" -d '{"title":"report","priority":3}'
-curl -s "localhost:8080/v1/tasks?sort=priority&limit=50" -H "Authorization: Bearer $TOKEN"
-curl -s localhost:8080/v1/tasks/415 -H "Authorization: Bearer $TOKEN"
-curl -s -X PATCH localhost:8080/v1/tasks/415 -H "Authorization: Bearer $TOKEN" \
-  -H 'If-Match: "1"' -d '{"status":"completed"}'
-curl -s -X DELETE localhost:8080/v1/tasks/415 -H "Authorization: Bearer $TOKEN"
-```
+The **read replica is real.** The spec allowed me to mock it, but I decided to set up actual streaming
+replication (`pg_basebackup` + hot standby). This way read-your-writes is tested against real
+replication lag and not against one database pretending to be two.
 
-gRPC (reflection включён):
+## 4. Implementation
 
-```bash
-grpcurl -plaintext -H "authorization: Bearer $TOKEN" localhost:9090 list
-grpcurl -plaintext -H "authorization: Bearer $TOKEN" \
-  -d '{"sort_by":"SORT_BY_PRIORITY","page_size":50}' localhost:9090 tasktracker.v1.TaskService/ListTasks
-grpcurl -plaintext -H "authorization: Bearer $TOKEN" \
-  -d "{\"title\":\"report\",\"priority\":3,\"idempotency_key\":\"$(uuidgen)\"}" \
-  localhost:9090 tasktracker.v1.TaskService/CreateTask
-```
+### 4.1 Idempotency
 
-## Выбор протокола
-
-gRPC (HTTP/2 + Protocol Buffers) — для внутреннего API task-service, REST/JSON — для браузеров и как
-baseline. Оба транспорта вызывают один `task.Service`, поэтому сравнение отличается только
-транспортом и форматом. Причины: компактный бинарный формат и мультиплексирование HTTP/2 под бюджет
-p99; дедлайны в протоколе (`grpc-timeout`), которые распространяются до Redis и PostgreSQL;
-декларативные ретраи (service config); строгий контракт `.proto`. WebSocket не нужен: нет
-real-time push, всё request/response. Компромиссы: из браузера нужен gRPC-Web или REST, отладка
-через `grpcurl`, HTTP/2 нужно балансировать на L7. Подробно — [ADR 0001](docs/adr/0001-protocol.md).
-
-## Идемпотентность, таймауты, ретраи
-
-### Идемпотентность
-
-| Операция | Механизм |
+| Operation | How it is made safe to repeat |
 |---|---|
-| CreateTask | обязательный `idempotency_key` / `Idempotency-Key` (UUID); `INSERT … ON CONFLICT (user_id, client_request_id) DO NOTHING`; если вставки не было — `SELECT` по ключу и сравнение `request_hash` (sha256 тела): совпал — та же задача (REST 200 вместо 201), не совпал — INVALID_ARGUMENT / 422 |
-| UpdateTask | оптимистичная блокировка `WHERE … AND version = $3`; повтор уже применённого — ABORTED / 412; **не ретраится автоматически** |
-| DeleteTask | soft delete; повторное удаление — успех (204 / Empty) |
-| GetTask, ListTasks | только чтение |
+| CreateTask | The client sends a UUID `Idempotency-Key`. The insert uses `ON CONFLICT (user_id, client_request_id) DO NOTHING`. If nothing was inserted, the service reads the existing task and compares a SHA-256 hash of the request body: same body returns the same task (REST answers 200 instead of 201), a different body is rejected with 422. |
+| UpdateTask | Optimistic locking: `WHERE ... AND version = $3`. Repeating an update that was already applied returns 412, so this method is never retried automatically. |
+| DeleteTask | Soft delete. Deleting an already deleted task still returns success. |
 
-### Бюджет таймаутов (от SLO p99 < 100 мс)
+I relied on the unique index instead of a "SELECT first, then INSERT" check, because two retries
+running at the same time could both see "no row" and insert two tasks.
 
-| Звено | Таймаут | Где |
-|---|---|---|
-| клиент → task-service | 100 мс на вызов (gRPC deadline) | `cmd/bench`, тесты |
-| серверный дедлайн REST | 100 мс, `context.WithTimeout(r.Context(), …)` | `httpserver.withTimeout` |
-| task-service → Redis | 20 мс, но не больше остатка дедлайна | `cache.redisCtx` |
-| task-service → PostgreSQL | ctx запроса + `statement_timeout` 80 мс; истёкший ctx — запрос не начинается | `taskrepo.NewPool`, `checkDeadline` |
-| `http.Server` | `ReadHeaderTimeout` 2 с, `Read/WriteTimeout` 5 с, `IdleTimeout` 90 с | `httpserver.NewServer` |
+### 4.2 Timeouts
 
-При дедлайне pgx отправляет серверу cancel request, соединение остаётся в пуле
-(`CancelRequestContextWatcherHandler`). По умолчанию pgx закрывал соединение, и под нагрузкой это
-давало спираль переподключений — см. [tuning-log, шаг 4](loadtest/k6/results/tuning-log.md).
+I built the time budget backwards from the 100 ms SLO:
 
-### Ретраи
+| Link | Timeout |
+|---|---|
+| Client → service | 100 ms per call |
+| REST server deadline | 100 ms (`context.WithTimeout`), because HTTP/1.1 has no standard way to send a client deadline |
+| Service → Redis | 20 ms, but never more than what is left of the request deadline |
+| Service → PostgreSQL | the request context plus `statement_timeout = 80 ms` as a safety net |
 
-| | gRPC | REST |
-|---|---|---|
-| где | service config `taskclient.ServiceConfig` | `taskclient.DoREST` |
-| попыток | 3 | 3 |
-| backoff | 20 мс → 200 мс, ×2, jitter grpc-go | 20 мс → 200 мс, ×2, full jitter |
-| на что | только `UNAVAILABLE` | только 503 и сетевые ошибки |
-| какие методы | Get, List, Create (тот же ключ), Delete | то же; PATCH — никогда |
+If the deadline has already passed, the repository does not even send the query to the database.
+If Redis does not answer in time, it counts as a cache miss and the request goes to the database
+instead of failing.
 
-`DEADLINE_EXCEEDED` не ретраится: время уже потрачено. Fault injection (`internal/fault`):
-`FAULT_UNAVAILABLE_RATE`, `FAULT_AFTER_COMMIT_RATE` (задача записана, ответ подменён на UNAVAILABLE),
-`FAULT_DELAY_MS`.
+### 4.3 Retries
 
-### CreateTask: обрыв ответа после commit и ретрай
+The gRPC client uses this policy: 3 attempts, backoff from 20 ms to 200 ms with jitter, and retries
+only on `UNAVAILABLE`. I do not retry `DEADLINE_EXCEEDED`, because the time is already spent and a
+new attempt would only add load. The REST client in the benchmark tool follows the same rules by
+hand. To test all this I added fault injection, controlled by environment variables: a share of
+requests returns `UNAVAILABLE`, a "response lost after commit" mode for CreateTask, and an
+artificial delay.
 
-```mermaid
-sequenceDiagram
-    participant C as Клиент
-    participant S as task-service
-    participant DB as PostgreSQL primary
-    participant R as Redis
-    C->>S: CreateTask(key=K, body)
-    S->>DB: INSERT … ON CONFLICT DO NOTHING
-    DB-->>S: строка (commit)
-    S-xC: UNAVAILABLE (ответ потерян)
-    Note over C: ретрай через 20 мс ± jitter, тот же K
-    C->>S: CreateTask(key=K, body)
-    S->>DB: INSERT … ON CONFLICT DO NOTHING
-    DB-->>S: 0 строк (конфликт uq_tasks_idem)
-    S->>DB: SELECT по (user_id, K), сравнить request_hash
-    DB-->>S: та же задача
-    S->>R: INCR u:{uid}:ver, SET u:{uid}:rw (5 с)
-    S-->>C: Task (REST: 200 вместо 201)
-```
+### 4.4 Cache
 
-### ListTasks через read-through кэш
+Reads go through a read-through cache in Redis. Each user has a version key `u:{uid}:ver`, and every
+cached value contains that version in its key. After a write I only run `INCR` on the version, so all
+of that user's cached lists become unreachable at once. I do not have to find and delete them one by
+one. After a write I also set a 5-second read-your-writes flag, and while it exists this user's cache
+misses are read from the primary instead of the replica. Other details: TTL of 10 minutes with ±15%
+jitter, and `singleflight` against cache stampede.
 
-```mermaid
-sequenceDiagram
-    participant S as task-service
-    participant R as Redis
-    participant Rep as replica
-    participant P as primary
-    S->>R: MGET u:{uid}:ver, u:{uid}:rw
-    R-->>S: ver=7, rw=нет
-    S->>R: GET u:{uid}:v7:list:{hash}
-    alt попадание
-        R-->>S: protobuf-байты
-    else промах
-        R-->>S: nil
-        Note over S: singleflight: один загрузчик на ключ
-        alt rw-флаг есть (автор недавно писал)
-            S->>P: qListByPriority
-        else
-            S->>Rep: qListByPriority
-        end
-        S->>R: SET … TTL 10 мин ± 15%
-    end
-```
+### 4.5 Tests
 
-### Дедлайн и ретрай при UNAVAILABLE
+I wrote integration tests with testcontainers (real PostgreSQL and Redis). They cover:
 
-```mermaid
-sequenceDiagram
-    participant C as gRPC-клиент
-    participant S as task-service
-    participant R as Redis
-    participant DB as PostgreSQL
-    C->>S: GetTask, grpc-timeout=100ms
-    S-->>C: UNAVAILABLE
-    Note over C: retryPolicy: попытка 2 через 20 мс ± jitter, внутри того же дедлайна
-    C->>S: GetTask, осталось ~75 мс
-    S->>R: MGET (ctx: min(20 мс, остаток))
-    R-->>S: промах
-    S->>DB: SELECT (ctx запроса, statement_timeout 80 мс)
-    DB-->>S: строка
-    S-->>C: Task
-    Note over C,S: если дедлайн истёк — DEADLINE_EXCEEDED, без ретрая, запрос к БД не начинается
-```
+- idempotent create;
+- the same key with a different body;
+- a lost response after commit followed by a retry, which must leave exactly one row in the database;
+- stale version on update;
+- deleting twice;
+- retry on `UNAVAILABLE`, where the test checks the number of attempts;
+- deadline exceeded without touching the database;
+- cache hit and miss;
+- isolation between users;
+- read-your-writes against a replica that never receives the data.
 
-## Результаты измерений
+All of them pass with `go test -race ./...`.
 
-**Бенчмарк gRPC vs REST** (`cmd/bench`: HdrHistogram, payload `proto.Size` vs длина JSON и
-JSON+gzip, ретраи) реализован, но **по решению автора не запускался**, поэтому цифр нет. Запуск:
-`./bench/run-all.sh`, результат — `bench/results/results.md`.
+## 5. Test setup
 
-## Нагрузочное тестирование (k6)
+- **Machine:** AMD Ryzen 5 4600H (6 cores / 12 threads), 19.4 GB RAM, Windows 11, Docker Desktop
+  (WSL2 VM with 12 CPUs and 9.4 GB).
+- **Data:** 1,000,000 users × 10 tasks = 10,000,000 rows, 4.27 GB with indexes. I loaded it with
+  `COPY` and built the indexes after the load. Task ids are deterministic, so k6 knows which ids
+  belong to which user.
+- **Load model:** 56% list, 24% get, 16% create, 3% update, 1% delete. Every request picks a random
+  user from the whole range of one million, which is the worst case for the cache.
+- **Executor:** I used k6 with **arrival-rate** executors, not a fixed number of virtual users. With a
+  fixed number of VUs, a slow server would automatically reduce the request rate and hide the problem
+  (coordinated omission).
+- **Thresholds:** they match the NFR table exactly and are evaluated only on the 10-minute steady phase.
 
-Таблица NFR — в начале README. Полные данные — [docs/results.md](docs/results.md).
+The k6 generator runs on the same machine as the whole stack, which turned out to be important
+(see Section 7).
 
-**Модель нагрузки** (SIS #1): `GET /v1/tasks?sort=priority&limit=50` 56%, `GET /v1/tasks/{id}` 24%,
-`POST /v1/tasks` 16% (новый `Idempotency-Key`), `PATCH` 3% (`If-Match`), `DELETE` 1%. Пользователь
-выбирается равномерно из 1 000 000, JWT подписывает сам k6 (HS256, `k6/crypto`). GET берёт
-детерминированные id сидинга (задачи пользователя u — id `(u−1)·10+1 … u·10`). PATCH и DELETE
-работают с задачами, которые этот VU создал сам: их версия известна, засеянные задачи не удаляются.
-PATCH с 412 — ожидаемая гонка версий, считается отдельно.
+## 6. Results
 
-**Почему arrival-rate.** При `constant-vus` медленный сервер сам снижает частоту запросов, и тест
-прячет деградацию (coordinated omission). `constant-arrival-rate` / `ramping-arrival-rate` держат
-заданный RPS; нехватка VU видна как `dropped_iterations`.
+### 6.1 Main load test (2,000 RPS, 10 minutes)
 
-**Данные:** 10 000 000 задач, 4,27 ГБ с индексами; объём за 1–3 года из SIS #1 (терабайты) на
-ноутбуке не воспроизводится, тестируется полный объём пользователей и стартовый объём задач.
+| NFR | Target | REST (`load.js`) | gRPC (`grpc-load.js`) | Met? |
+|---|---|---|---|---|
+| NFR-1 | ≥ 1,960 RPS | 1,907 RPS | 1,844 RPS | no |
+| NFR-2 | 80% / 20% | 80.0% reads, 80.0% of writes are creates | 79.9% reads, 80.0% creates | yes |
+| NFR-3 | 1,000,000 users | 1,000,000 | 1,000,000 | yes |
+| NFR-4 | p99 < 100 ms | 464 ms | 943 ms | no |
+| NFR-5 | errors < 0.1% | 19.1% | 0.26% | no |
+| NFR-6 | read-your-writes | integration test passes | — | yes |
+| NFR-7 | N instances, primary/replica | 3 instances behind nginx, streaming replica | — | yes |
 
-**stress.js — точка отказа:**
+At first I was surprised that gRPC had about 70 times fewer errors but double the p99. Then I realized
+it comes from how deadlines work in each case. For REST the server cuts every request at 100 ms and
+returns 504, so slow requests show up as errors. For gRPC the deadline comes from the client, and
+k6 used 2 seconds, so slow requests just waited in the queue and succeeded late. It is the same
+overload, it only looks different.
 
-| RPS | 500 | 1 000 | 2 000 | 3 000 | 4 000 | 6 000 |
+### 6.2 Stress test: finding the breaking point
+
+| RPS | 500 | 1,000 | 2,000 | 3,000 | 4,000 | 6,000 |
 |---|---:|---:|---:|---:|---:|---:|
-| p99, мс | 12,5 | 18,8 | 145 | 386 | 456 | 1 008 |
-| ошибок | 0% | 0% | 0,45% | 13,1% | 24,8% | 28,7% |
+| p50, ms | 3.1 | 3.1 | 6.1 | 52.0 | 98.0 | 110.1 |
+| p99, ms | 12.5 | 18.8 | 145 | 386 | 456 | 1,008 |
+| errors | 0% | 0% | 0.45% | 13.1% | 24.8% | 28.7% |
 
-```mermaid
-xychart-beta
-    title "stress.js: p99 по ступеням (SLO = 100 мс)"
-    x-axis "RPS" [500, 1000, 2000, 3000, 4000, 6000]
-    y-axis "p99, мс" 0 --> 1100
-    bar [12.5, 18.8, 145, 386, 456, 1008]
-    line [100, 100, 100, 100, 100, 100]
-```
+The system meets the SLO up to **1,000 RPS** and breaks between 1,000 and 2,000 RPS. I recorded
+`docker stats` every 5 seconds during the stress test:
 
-SLO нарушается между 1 000 и 2 000 RPS, причина — насыщение CPU машины (k6 и стек на одних ядрах).
+| RPS | k6 | nginx | 3 × task-service | primary | replica | Redis | total |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 130% | 47% | 192% | 28% | 56% | 36% | 489% |
+| 2,000 | 262% | 84% | 287% | 57% | 90% | 50% | 830% |
+| 3,000 | 375% | 81% | 299% | 124% | 84% | 49% | 1,012% |
 
-**spike.js:** 500 → 4 000 RPS за 10 с → обратно. На всплеске p99 347 мс и 5,2% ошибок, в первые
-40 с после спада разбирается очередь (p99 364 мс), дальше p99 11 мс и 0 ошибок: **восстановление
-≤ 40 с**.
+At 3,000 RPS and above, the total CPU stops at about 1,000% out of 1,200%, which is basically what
+6 cores with hyper-threading can give. The biggest single consumer is **k6 itself**, with up to
+3.75 cores. So the load generator competes with the system it is testing.
 
-**Конфигурация машины:** Ryzen 5 4600H 6C/12T, 19,4 ГБ, Docker Desktop WSL2 (12 CPU, 9,4 ГБ),
-NVMe SSD; 3 × task-service; образы grafana/k6:2.3.0, postgres:16-alpine, redis:7-alpine,
-nginx:1.28-alpine.
+### 6.3 Spike test
 
-**Журнал оптимизаций** ([полностью](loadtest/k6/results/tuning-log.md)): на HDD (5400 rpm, fsync
-96 мс) запись не укладывалась в бюджет ни при каких настройках → прогрев буферов и редкие чекпоинты
-починили чтение → диск Docker временно перенесён на SSD (fsync 4,5 мс) → найдена и исправлена
-ошибка: pgx закрывал соединение на каждом дедлайне (46 280 сессий за прогон, ошибки 65,9% → 19,1%)
-→ вся база в буферах реплики. Пороги, RPS и объём данных не менялись.
+| Phase | p99 | errors |
+|---|---:|---:|
+| Before (500 RPS) | 30 ms | 0% |
+| Spike (4,000 RPS for 1 minute) | 347 ms | 5.2% |
+| First 40 s after going back to 500 RPS | 364 ms | 9.5% |
+| From 40 s to 3 min after | 11 ms | 0% |
 
-**Выводы.** Запросы к БД не являются узким местом: каждый идёт по индексу и выполняется за доли
-миллисекунды из буферов, списки не сортируются, keyset-пагинация стоит одинаково на любой странице.
-Наибольший выигрыш дали работа с памятью (буферы, прогрев) и исправление обработки дедлайнов в pgx.
-Цель 2 000 RPS упирается в CPU одной машины, на которой k6 конкурирует со стеком. Следующий шаг —
-вынести k6 на отдельную машину или дать стеку больше ядер.
+The system recovered in at most 40 seconds after the spike. During that time it was still working
+through the queue that built up during the spike. After that, latency was even lower than before the
+spike, because the cache had warmed up.
 
-## Что замокано и как было бы в продакшене
+### 6.4 Database queries (EXPLAIN ANALYZE)
 
-| Компонент | Статус | В продакшене |
-|---|---|---|
-| task-service | реально | — |
-| PostgreSQL primary + replica | **реально** (streaming replication, `pg_basebackup`, hot standby) | несколько реплик, мониторинг лага |
-| User / auth-сервис | MOCK: `cmd/devtoken`, k6 подписывает JWT сам | отдельный сервис, пароли в argon2id/bcrypt, короткие access-токены, RS256/EdDSA |
-| API Gateway | MOCK / опущен: клиент идёт в nginx → task-service | TLS, проверка JWT, rate limiting, маршрутизация |
-| транспорт между сервисами | plaintext внутри docker-сети | TLS / mTLS |
+I put every SQL query of the service into constants in one file and ran `EXPLAIN (ANALYZE, BUFFERS)`
+on each of them, using the generic plan, because that is what the driver gets with prepared
+statements.
 
-В коде моки помечены `// MOCK:`.
+| Query | Plan | Time |
+|---|---|---:|
+| Get task | Index Scan on primary key | 0.22 ms |
+| List, first page | Index Scan on `(user_id, priority DESC, id DESC)`, no Sort node | 0.20 ms |
+| List, next page (keyset) | the cursor condition is in `Index Cond` | 0.26 ms |
+| OFFSET version, for comparison | reads 9 rows to return 3 | 0.67 ms |
+| Create | Insert with `Conflict Arbiter Indexes: uq_tasks_idem` | 161 ms cold* |
+| Create, repeated key | `Conflicting Tuples: 1`, nothing inserted | 0.16 ms |
+| Update | Index Scan on primary key, version checked in `WHERE` | 38 ms cold* |
+| Update, stale version | 0 rows, no WAL written | 0.11 ms |
 
-## Design decisions (отклонения от доски SIS #1)
+\* "Cold" means the index pages were not in memory yet. On the first insert PostgreSQL had to read
+27 pages and write 4 full-page images (32 KB of WAL) for a single task. The reason is that two of the
+four indexes use random keys (`user_id` and a UUIDv4 idempotency key), so every insert lands on a
+random page. Using UUIDv7 (time-ordered) for the idempotency key would make inserts go to the end of
+the index instead.
 
-| На доске SIS #1 | В реализации | Почему |
-|---|---|---|
-| В задаче нет приоритета | Поле `priority` (0–3) | Функциональное требование «сортировка по приоритету» |
-| `GET /api/v1/task` с телом | `GET /v1/tasks?status=&sort=` | Тело у GET не поддерживается клиентами и прокси |
-| `DELETE /api/v1/task/{task_ids}` | `DELETE /v1/tasks/{id}` | Один ресурс — один путь; пакетное удаление вне scope |
-| Пути в единственном числе | `/v1/tasks` | Конвенция REST |
-| `POST /task` возвращает только `task_id` | 201 + задача целиком | Клиенту сразу нужны `version`, `created_at`, `status` |
-| Read-реплики (MOCK по SPEC §4) | Настоящая streaming-реплика в docker-compose | По просьбе автора: eventual consistency и read-your-writes проверяются на реальном лаге |
+From these plans I concluded that the queries themselves are **not** the bottleneck. Every query uses
+an index, the lists come out already sorted, and keyset pagination costs the same on every page.
 
-## Структура репозитория и запуск
+## 7. Problems I ran into
 
-```
-cmd/task-service      REST :8080 + gRPC :9090
-cmd/devtoken          dev-JWT (MOCK auth)
-cmd/seed              1 000 000 × 10 задач через COPY
-cmd/bench, benchreport  бенчмарк gRPC vs REST (не запускался)
-internal/apperr       доменные ошибки и единый маппинг gRPC/HTTP
-internal/model        домен, валидация, курсор
-internal/repository/task   pgx, SQL-константы (queries.go)
-internal/repository/cache  read-through кэш в Redis
-internal/service/task      сервисный слой; service/auth — JWT
-internal/transport/{grpcserver,httpserver}
-internal/fault        fault injection
-internal/client/taskclient  gRPC service config и REST-клиент с ретраями
-migrations/           goose
-deploy/               nginx.conf, скрипты primary/replica, prewarm
-loadtest/k6/          smoke, load, grpc-load, stress, spike; results/
-docs/                 ADR, results.md, defense-notes.md, explain-analyze.txt
-```
+This part took most of the time, and I think it is the most useful part of the work.
 
-```bash
-make gen                    # код из .proto (сгенерированный код закоммичен в gen/)
-go build ./... && go test -race ./...     # интеграционные тесты на testcontainers
-make k6-smoke && make k6-load && make k6-grpc && make k6-stress && make k6-spike
-```
+**1. The hard drive.** My first runs failed with 94–99% errors already at 100 RPS. With
+`EXPLAIN (ANALYZE, BUFFERS)` I saw that 3 page reads from disk took 229 ms. Docker's disk image was
+on a 5400 rpm laptop HDD. I increased `shared_buffers` and preloaded the whole working set with
+`pg_prewarm`, and that fixed the reads. Writes still failed, though, and `pg_test_fsync` showed why:
+one `fdatasync` took **96 ms**, which is almost the entire budget for a single commit.
 
-Дашборд k6 во время прогона — http://localhost:5665, HTML-отчёты — `loadtest/k6/results/`.
+As an experiment I tried `synchronous_commit=off`, and latency dropped. That proved the problem was
+the disk. I did not keep this setting, because it means a task the client already received a
+201 for can be lost if the database crashes. For the final runs I moved Docker's disk to the NVMe SSD,
+where fsync takes 4.5 ms.
 
-## Использование AI
+**2. A bug in how the driver handled deadlines.** Even on the SSD the first run had 66% errors, and
+PostgreSQL was using almost 3 CPU cores for queries that take 0.2 ms. In `pg_stat_database` I found
+**46,280 sessions** in one run, while the pool allows at most 20 connections per instance. It turned
+out that pgx by default **closes the connection** when a query is cancelled by a context deadline.
+Every new connection costs a process fork plus SCRAM authentication, so under load it became a
+spiral: timeouts caused reconnects, reconnects used CPU, and that caused more timeouts.
 
-TODO(автор): 2–3 предложения своими словами — где и как использовался AI (генерация кода и
-конфигурации по спецификации, тесты, сценарии нагрузки, анализ результатов) и что вы проверили
-и доработали сами.
+I switched pgx to `CancelRequestContextWatcherHandler`, which asks the server to cancel the query and
+keeps the connection in the pool. I also wrote a regression test that fails without the fix. After
+this the error rate went from 65.9% to 19.1%, and the replica had only 828 sessions in a whole run.
+
+**3. Stale cache after a retry.** While testing by hand I created a task, the first request got 504,
+the retry returned 200, but the task list was still empty. The first attempt had committed the task
+but timed out before invalidating the cache, and the retry went through the "already exists" path,
+which did not invalidate the cache. I fixed it so that the cache is invalidated on every successful
+create, and I added a test for exactly this case.
+
+**4. Smaller things.**
+- Docker gives `/dev/shm` only 64 MB, which made `VACUUM` with parallel workers fail.
+- Fresh connection pools made the first requests after startup time out, so I made the pool open
+  connections in advance.
+
+## 8. What was not done
+
+- I did not reach 2,000 RPS with p99 < 100 ms on this machine. The maximum that meets all SLOs is
+  1,000 RPS.
+- I did not run the gRPC vs REST benchmark (`cmd/bench`: latency percentiles and payload size,
+  protobuf vs JSON vs JSON+gzip). The tool is implemented and can be run with `./bench/run-all.sh`,
+  but I focused on the database load tests.
+- I did not profile the Go service with pprof, so I cannot say exactly which functions use the
+  CPU inside the service.
+
+## 9. Conclusion
+
+I implemented the Task Tracker with gRPC as the internal protocol and REST as the baseline, with
+idempotent creates, optimistic locking, deadlines that propagate down to Redis and PostgreSQL, and
+client-side retries only for operations that are safe to repeat. All of these mechanisms are covered
+by integration tests, and horizontal scaling and a real primary/replica setup work in docker-compose.
+
+The load tests showed that the system meets the SLO up to 1,000 RPS on a single 6-core laptop, where
+the load generator runs next to three service instances and two databases. The database queries are
+fast and use indexes correctly, so the limit at 2,000 RPS is the CPU of the machine and not the code.
+The biggest improvements came from three things: keeping the working set in memory, fixing how pgx
+handles cancelled queries, and moving off the HDD.
+
+The main thing I learned is that the most serious problems were not where I expected them. The
+queries were fine. The issues were in the disk, in a driver default and in a retry corner case, and
+I only found them because I measured instead of guessing. To reach the full 2,000 RPS, the next step
+would be to run k6 on a separate machine or give the stack more CPU cores. After that I would profile
+the service with pprof and try UUIDv7 for the idempotency keys.
