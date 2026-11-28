@@ -20,6 +20,7 @@ const (
 	KindUnauthenticated
 	KindNotFound
 	KindVersionConflict
+	KindAlreadyExists
 	KindRateLimited
 	KindUnavailable
 	KindDeadline
@@ -84,6 +85,8 @@ func GRPCCode(kind Kind) codes.Code {
 		return codes.NotFound
 	case KindVersionConflict:
 		return codes.Aborted
+	case KindAlreadyExists:
+		return codes.AlreadyExists
 	case KindRateLimited:
 		return codes.ResourceExhausted
 	case KindUnavailable:
@@ -109,6 +112,8 @@ func HTTPStatus(kind Kind) int {
 		return http.StatusNotFound
 	case KindVersionConflict:
 		return http.StatusPreconditionFailed
+	case KindAlreadyExists:
+		return http.StatusConflict
 	case KindRateLimited:
 		return http.StatusTooManyRequests
 	case KindUnavailable:
@@ -150,6 +155,8 @@ func kindFromCode(c codes.Code) Kind {
 		return KindNotFound
 	case codes.Aborted:
 		return KindVersionConflict
+	case codes.AlreadyExists:
+		return KindAlreadyExists
 	case codes.ResourceExhausted:
 		return KindRateLimited
 	case codes.Unavailable:

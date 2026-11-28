@@ -1,5 +1,3 @@
-// MOCK: there is no separate user/auth service: no sign-up and no passwords.
-
 package auth
 
 import (

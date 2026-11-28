@@ -9,8 +9,15 @@ import (
 	"highload-sis2/internal/apperr"
 )
 
-func UnaryServerInterceptor(secret []byte) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+func UnaryServerInterceptor(secret []byte, publicMethods ...string) grpc.UnaryServerInterceptor {
+	public := make(map[string]bool, len(publicMethods))
+	for _, m := range publicMethods {
+		public[m] = true
+	}
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		if public[info.FullMethod] {
+			return next(ctx, req)
+		}
 		var header string
 		if md, ok := metadata.FromIncomingContext(ctx); ok {
 			if v := md.Get("authorization"); len(v) > 0 {

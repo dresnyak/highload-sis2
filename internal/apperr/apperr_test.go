@@ -21,6 +21,7 @@ func TestMapping(t *testing.T) {
 		{New(KindUnauthenticated, "x"), codes.Unauthenticated, http.StatusUnauthorized},
 		{New(KindNotFound, "x"), codes.NotFound, http.StatusNotFound},
 		{New(KindVersionConflict, "x"), codes.Aborted, http.StatusPreconditionFailed},
+		{New(KindAlreadyExists, "x"), codes.AlreadyExists, http.StatusConflict},
 		{New(KindRateLimited, "x"), codes.ResourceExhausted, http.StatusTooManyRequests},
 		{fmt.Errorf("query: %w", context.DeadlineExceeded), codes.DeadlineExceeded, http.StatusGatewayTimeout},
 		{New(KindUnavailable, "down"), codes.Unavailable, http.StatusServiceUnavailable},

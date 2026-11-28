@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 
@@ -20,8 +21,10 @@ import (
 	"highload-sis2/internal/fault"
 	"highload-sis2/internal/repository/cache"
 	taskrepo "highload-sis2/internal/repository/task"
+	userrepo "highload-sis2/internal/repository/user"
 	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
+	"highload-sis2/internal/service/user"
 	"highload-sis2/internal/transport/grpcserver"
 	"highload-sis2/internal/transport/httpserver"
 	"highload-sis2/migrations"
@@ -109,6 +112,10 @@ func run(log *slog.Logger) error {
 	repo := taskrepo.NewRepo(primary, replica)
 	taskCache := cache.New(rdb, repo, cfg.cacheEnabled, log)
 	svc := task.NewService(repo, taskCache, taskCache)
+	users, err := user.NewService(userrepo.NewRepo(primary), user.BcryptHasher{Cost: bcrypt.DefaultCost}, cfg.secret, user.DefaultTokenTTL)
+	if err != nil {
+		return fmt.Errorf("user service: %w", err)
+	}
 
 	var interceptors []grpc.UnaryServerInterceptor
 	if cfg.faults.Enabled() {
@@ -116,14 +123,15 @@ func run(log *slog.Logger) error {
 			"after_commit_rate", cfg.faults.AfterCommitRate, "delay", cfg.faults.Delay)
 		interceptors = append(interceptors, cfg.faults.UnaryServerInterceptor())
 	}
-	interceptors = append(interceptors, auth.UnaryServerInterceptor(cfg.secret))
+	interceptors = append(interceptors, auth.UnaryServerInterceptor(cfg.secret, grpcserver.PublicUserMethods...))
 	grpcSrv := grpc.NewServer(grpc.ChainUnaryInterceptor(interceptors...))
 	taskv1.RegisterTaskServiceServer(grpcSrv, grpcserver.NewTaskServer(svc))
+	taskv1.RegisterUserServiceServer(grpcSrv, grpcserver.NewUserServer(users, int64(user.DefaultTokenTTL.Seconds())))
 
 	reflection.Register(grpcSrv)
-	// MOCK: there is no API Gateway; clients call task-service directly. In production a gateway
+	// MOCK: no API Gateway, clients reach task-service through nginx; in production a gateway does TLS, rate limiting and routing.
 
-	httpSrv := httpserver.NewServer(cfg.httpAddr, httpserver.New(svc, cfg.secret, cfg.faults, log))
+	httpSrv := httpserver.NewServer(cfg.httpAddr, httpserver.New(svc, users, cfg.secret, cfg.faults, log))
 
 	lis, err := net.Listen("tcp", cfg.grpcAddr)
 	if err != nil {

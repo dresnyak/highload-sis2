@@ -14,31 +14,44 @@ import (
 	"highload-sis2/internal/model"
 	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
+	"highload-sis2/internal/service/user"
 )
 
-const RequestTimeout = 100 * time.Millisecond
+const (
+	RequestTimeout = 100 * time.Millisecond
+	AuthTimeout    = time.Second
+)
 
 const maxBodyBytes = 64 << 10
 
 type Handler struct {
-	svc *task.Service
-	log *slog.Logger
+	svc   *task.Service
+	users *user.Service
+	ttl   time.Duration
+	log   *slog.Logger
 }
 
-func New(svc *task.Service, secret []byte, faults fault.Config, log *slog.Logger) http.Handler {
-	h := &Handler{svc: svc, log: log}
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/tasks", h.createTask)
-	mux.HandleFunc("GET /v1/tasks", h.listTasks)
-	mux.HandleFunc("GET /v1/tasks/{id}", h.getTask)
-	mux.HandleFunc("PATCH /v1/tasks/{id}", h.updateTask)
-	mux.HandleFunc("DELETE /v1/tasks/{id}", h.deleteTask)
+func New(svc *task.Service, users *user.Service, secret []byte, faults fault.Config, log *slog.Logger) http.Handler {
+	h := &Handler{svc: svc, users: users, ttl: user.DefaultTokenTTL, log: log}
 
-	var next http.Handler = authMiddleware(secret, h.writeError, mux)
+	protected := http.NewServeMux()
+	protected.HandleFunc("POST /v1/tasks", h.createTask)
+	protected.HandleFunc("GET /v1/tasks", h.listTasks)
+	protected.HandleFunc("GET /v1/tasks/{id}", h.getTask)
+	protected.HandleFunc("PATCH /v1/tasks/{id}", h.updateTask)
+	protected.HandleFunc("DELETE /v1/tasks/{id}", h.deleteTask)
+	protected.HandleFunc("GET /v1/users/me", h.getMe)
+
+	var next http.Handler = authMiddleware(secret, h.writeError, protected)
 	if faults.Enabled() {
 		next = faults.HTTPMiddleware(next)
 	}
-	return withTimeout(next)
+
+	root := http.NewServeMux()
+	root.Handle("POST /v1/users", withDeadline(AuthTimeout, http.HandlerFunc(h.register)))
+	root.Handle("POST /v1/auth/login", withDeadline(AuthTimeout, http.HandlerFunc(h.login)))
+	root.Handle("/", withDeadline(RequestTimeout, next))
+	return root
 }
 
 func NewServer(addr string, handler http.Handler) *http.Server {
@@ -52,9 +65,9 @@ func NewServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-func withTimeout(next http.Handler) http.Handler {
+func withDeadline(d time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), RequestTimeout)
+		ctx, cancel := context.WithTimeout(r.Context(), d)
 		defer cancel()
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

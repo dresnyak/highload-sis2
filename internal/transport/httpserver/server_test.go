@@ -14,13 +14,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 
 	"highload-sis2/internal/client/taskclient"
 	"highload-sis2/internal/fault"
 	"highload-sis2/internal/repository/cache"
 	taskrepo "highload-sis2/internal/repository/task"
+	userrepo "highload-sis2/internal/repository/user"
 	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
+	"highload-sis2/internal/service/user"
 	"highload-sis2/internal/testinfra"
 	"highload-sis2/internal/transport/httpserver"
 )
@@ -39,7 +42,11 @@ func newServerWithFaults(t *testing.T, faults fault.Config) (*httptest.Server, *
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	c := cache.New(nil, repo, false, log)
 	svc := task.NewService(repo, c, c)
-	srv := httptest.NewServer(httpserver.New(svc, secret, faults, log))
+	users, err := user.NewService(userrepo.NewRepo(pool), user.BcryptHasher{Cost: bcrypt.MinCost}, secret, user.DefaultTokenTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(httpserver.New(svc, users, secret, faults, log))
 	t.Cleanup(srv.Close)
 	return srv, pool
 }

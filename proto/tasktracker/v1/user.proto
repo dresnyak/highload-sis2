@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package tasktracker.v1;
+
+option go_package = "highload-sis2/gen/tasktracker/v1;taskv1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// UserService: sign-up, login and the caller's profile.
+// Register and Login need no token; GetMe reads the user from the JWT.
+service UserService {
+  rpc Register(RegisterRequest) returns (User);
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc GetMe(google.protobuf.Empty) returns (User);
+}
+
+message User {
+  int64 id = 1;
+  string email = 2;
+  google.protobuf.Timestamp created_at = 3;
+}
+
+message RegisterRequest {
+  string email = 1;
+  string password = 2; // 8..72 bytes (bcrypt limit)
+}
+
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  string access_token = 1; // HS256 JWT, send as "authorization: Bearer <token>"
+  int64 expires_in = 2;    // seconds
+  User user = 3;
+}
