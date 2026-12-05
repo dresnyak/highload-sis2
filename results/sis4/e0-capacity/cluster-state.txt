@@ -1,0 +1,72 @@
+# before 2026-12-04T19:45:15Z
+NAME                               READY   UP-TO-DATE   AVAILABLE   AGE     CONTAINERS         IMAGES             SELECTOR
+deployment.apps/history-consumer   2/2     2            2           5m53s   history-consumer   task-tracker:dev   app=history-consumer
+deployment.apps/outbox-relay       2/2     2            2           5m53s   outbox-relay       task-tracker:dev   app=outbox-relay
+deployment.apps/task-service       1/1     1            1           5m53s   task-service       task-tracker:dev   app=task-service
+
+NAME                                   READY   STATUS        RESTARTS        AGE     IP            NODE                   NOMINATED NODE   READINESS GATES
+pod/history-consumer-cc56b7947-9jkrk   1/1     Running       0               5m53s   10.244.2.11   task-tracker-worker    <none>           <none>
+pod/history-consumer-cc56b7947-q86h2   1/1     Running       1 (5m51s ago)   5m53s   10.244.1.14   task-tracker-worker2   <none>           <none>
+pod/kafka-0                            1/1     Running       0               8m20s   10.244.2.10   task-tracker-worker    <none>           <none>
+pod/outbox-relay-7c46df58d-4ktpw       1/1     Running       0               5m53s   10.244.1.16   task-tracker-worker2   <none>           <none>
+pod/outbox-relay-7c46df58d-wgj28       1/1     Running       0               5m53s   10.244.2.12   task-tracker-worker    <none>           <none>
+pod/postgres-primary-0                 1/1     Running       0               8m20s   10.244.1.11   task-tracker-worker2   <none>           <none>
+pod/postgres-replica-0                 1/1     Running       0               8m20s   10.244.2.9    task-tracker-worker    <none>           <none>
+pod/redis-0                            1/1     Running       0               8m20s   10.244.1.9    task-tracker-worker2   <none>           <none>
+pod/seed-h5jlv                         0/1     Completed     0               5m17s   10.244.1.17   task-tracker-worker2   <none>           <none>
+pod/task-service-6969bdcb99-67hjw      1/1     Terminating   0               5m53s   10.244.1.15   task-tracker-worker2   <none>           <none>
+pod/task-service-6969bdcb99-q7mcc      1/1     Running       0               5m38s   10.244.2.13   task-tracker-worker    <none>           <none>
+
+NAME                         CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)   
+task-tracker-control-plane   258m         2%       1154Mi          11%         
+task-tracker-worker          203m         1%       2319Mi          24%         
+task-tracker-worker2         192m         1%       2059Mi          21%         
+
+history-consumer-cc56b7947-9jkrk	task-tracker:dev
+history-consumer-cc56b7947-q86h2	task-tracker:dev
+kafka-0	apache/kafka:4.1.1
+outbox-relay-7c46df58d-4ktpw	task-tracker:dev
+outbox-relay-7c46df58d-wgj28	task-tracker:dev
+postgres-primary-0	postgres:16-alpine
+postgres-replica-0	postgres:16-alpine
+redis-0	redis:7-alpine
+seed-h5jlv	task-tracker:dev
+task-service-6969bdcb99-67hjw	task-tracker:dev
+task-service-6969bdcb99-q7mcc	task-tracker:dev
+# after 2026-12-04T19:56:24Z
+NAME                               READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS         IMAGES             SELECTOR
+deployment.apps/history-consumer   2/2     2            2           17m   history-consumer   task-tracker:dev   app=history-consumer
+deployment.apps/outbox-relay       2/2     2            2           17m   outbox-relay       task-tracker:dev   app=outbox-relay
+deployment.apps/task-service       1/1     1            1           17m   task-service       task-tracker:dev   app=task-service
+
+NAME                                   READY   STATUS      RESTARTS      AGE   IP            NODE                   NOMINATED NODE   READINESS GATES
+pod/history-consumer-cc56b7947-9jkrk   1/1     Running     0             17m   10.244.2.11   task-tracker-worker    <none>           <none>
+pod/history-consumer-cc56b7947-q86h2   1/1     Running     1 (16m ago)   17m   10.244.1.14   task-tracker-worker2   <none>           <none>
+pod/k6-98hlh                           0/1     Error       0             10m   10.244.1.21   task-tracker-worker2   <none>           <none>
+pod/kafka-0                            1/1     Running     0             19m   10.244.2.10   task-tracker-worker    <none>           <none>
+pod/outbox-relay-7c46df58d-4ktpw       1/1     Running     0             17m   10.244.1.16   task-tracker-worker2   <none>           <none>
+pod/outbox-relay-7c46df58d-wgj28       1/1     Running     0             17m   10.244.2.12   task-tracker-worker    <none>           <none>
+pod/postgres-primary-0                 1/1     Running     0             19m   10.244.1.11   task-tracker-worker2   <none>           <none>
+pod/postgres-replica-0                 1/1     Running     0             19m   10.244.2.9    task-tracker-worker    <none>           <none>
+pod/redis-0                            1/1     Running     0             19m   10.244.1.9    task-tracker-worker2   <none>           <none>
+pod/seed-h5jlv                         0/1     Completed   0             16m   10.244.1.17   task-tracker-worker2   <none>           <none>
+pod/task-service-6969bdcb99-q7mcc      1/1     Running     0             16m   10.244.2.13   task-tracker-worker    <none>           <none>
+pod/toolbox                            1/1     Running     0             11m   10.244.1.20   task-tracker-worker2   <none>           <none>
+
+NAME                         CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)   
+task-tracker-control-plane   1344m        11%      1141Mi          11%         
+task-tracker-worker          1114m        9%       2726Mi          28%         
+task-tracker-worker2         2641m        22%      2691Mi          27%         
+
+history-consumer-cc56b7947-9jkrk	task-tracker:dev
+history-consumer-cc56b7947-q86h2	task-tracker:dev
+k6-98hlh	grafana/k6:2.3.0
+kafka-0	apache/kafka:4.1.1
+outbox-relay-7c46df58d-4ktpw	task-tracker:dev
+outbox-relay-7c46df58d-wgj28	task-tracker:dev
+postgres-primary-0	postgres:16-alpine
+postgres-replica-0	postgres:16-alpine
+redis-0	redis:7-alpine
+seed-h5jlv	task-tracker:dev
+task-service-6969bdcb99-q7mcc	task-tracker:dev
+toolbox	busybox:1.37

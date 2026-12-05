@@ -2,7 +2,7 @@ import grpc from 'k6/net/grpc';
 import { check } from 'k6';
 import { Counter, Rate } from 'k6/metrics';
 import { uuidv4 } from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';
-import { GRPC_ADDR, pickUser, seededTaskId } from './config.js';
+import { GRPC_ADDR, GRPC_PLAINTEXT, pickUser, seededTaskId } from './config.js';
 import { token } from './jwt.js';
 import { remember } from './pool.js';
 import { opCounters, patchConflicts, pickOwnOp } from './rest.js';
@@ -19,7 +19,7 @@ let connected = false;
 
 function call(method, req, userId, op, expected = [grpc.StatusOK], discard = false) {
   if (!connected) {
-    client.connect(GRPC_ADDR, { plaintext: true, timeout: '5s' });
+    client.connect(GRPC_ADDR, { plaintext: GRPC_PLAINTEXT, timeout: '5s' });
     connected = true;
   }
   const res = client.invoke(SVC + method, req, {

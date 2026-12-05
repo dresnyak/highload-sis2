@@ -11,7 +11,9 @@ import (
 
 	"highload-sis2/internal/apperr"
 	"highload-sis2/internal/fault"
+	"highload-sis2/internal/metrics"
 	"highload-sis2/internal/model"
+	"highload-sis2/internal/resilience"
 	"highload-sis2/internal/service/auth"
 	"highload-sis2/internal/service/task"
 	"highload-sis2/internal/service/user"
@@ -31,7 +33,13 @@ type Handler struct {
 	log   *slog.Logger
 }
 
-func New(svc *task.Service, users *user.Service, secret []byte, faults fault.Config, log *slog.Logger) http.Handler {
+type Options struct {
+	Faults   fault.Config
+	Limiter  *resilience.RateLimiter
+	Bulkhead *resilience.Bulkhead
+}
+
+func New(svc *task.Service, users *user.Service, secret []byte, opts Options, log *slog.Logger) http.Handler {
 	h := &Handler{svc: svc, users: users, ttl: user.DefaultTokenTTL, log: log}
 
 	protected := http.NewServeMux()
@@ -42,16 +50,23 @@ func New(svc *task.Service, users *user.Service, secret []byte, faults fault.Con
 	protected.HandleFunc("DELETE /v1/tasks/{id}", h.deleteTask)
 	protected.HandleFunc("GET /v1/users/me", h.getMe)
 
-	var next http.Handler = authMiddleware(secret, h.writeError, protected)
-	if faults.Enabled() {
-		next = faults.HTTPMiddleware(next)
+	var next http.Handler = protected
+	if opts.Limiter != nil {
+		next = rateLimitMiddleware(opts.Limiter, h.writeError, next)
+	}
+	next = authMiddleware(secret, h.writeError, next)
+	if opts.Faults.Enabled() {
+		next = opts.Faults.HTTPMiddleware(next)
+	}
+	if opts.Bulkhead != nil {
+		next = bulkheadMiddleware(opts.Bulkhead, h.writeError, next)
 	}
 
 	root := http.NewServeMux()
 	root.Handle("POST /v1/users", withDeadline(AuthTimeout, http.HandlerFunc(h.register)))
 	root.Handle("POST /v1/auth/login", withDeadline(AuthTimeout, http.HandlerFunc(h.login)))
 	root.Handle("/", withDeadline(RequestTimeout, next))
-	return root
+	return metrics.HTTP(root)
 }
 
 func NewServer(addr string, handler http.Handler) *http.Server {

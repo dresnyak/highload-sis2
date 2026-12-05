@@ -1,0 +1,50 @@
+     ✗ list: 200
+      ↳  98% — ✓ 330928 / ✗ 5009
+     ✗ get: 200
+      ↳  98% — ✓ 141623 / ✗ 2213
+     ✗ create: 201
+      ↳  97% — ✓ 93020 / ✗ 2867
+     ✗ patch: 200 or 412
+      ↳  96% — ✓ 17484 / ✗ 597
+     ✗ delete: 204
+      ↳  96% — ✓ 5923 / ✗ 192
+
+     checks............................: 98.18% ✓ 588978     ✗ 10878 
+     ✗ { scenario:steady }.............: 98.18% ✓ 588978     ✗ 10878 
+     data_received.....................: 1.3 GB 2.0 MB/s
+     data_sent.........................: 219 MB 335 kB/s
+     dropped_iterations................: 145    0.221526/s
+     ✗ { scenario:steady }.............: 145    0.221526/s
+     http_req_blocked..................: avg=15.4µs   p(50)=9.7µs   p(95)=15.55µs  p(99)=68.54µs  max=139.84ms
+     http_req_connecting...............: avg=1.04µs   p(50)=0s      p(95)=0s       p(99)=0s       max=36.9ms  
+     http_req_duration.................: avg=16.88ms  p(50)=7.28ms  p(95)=39.77ms  p(99)=206.79ms max=3.23s   
+       { expected_response:true }......: avg=12.97ms  p(50)=7.18ms  p(95)=28.62ms  p(99)=91.11ms  max=3.19s   
+     ✗ { scenario:steady,op:create }...: avg=27.74ms  p(50)=12.43ms p(95)=85.27ms  p(99)=324.46ms max=3.23s   
+     ✗ { scenario:steady,op:delete }...: avg=27.29ms  p(50)=11.25ms p(95)=79.74ms  p(99)=328.77ms max=3.18s   
+     ✗ { scenario:steady,op:get }......: avg=13.72ms  p(50)=6.02ms  p(95)=35.59ms  p(99)=126.18ms max=3.15s   
+     ✗ { scenario:steady,op:list }.....: avg=14.37ms  p(50)=6.46ms  p(95)=35.35ms  p(99)=125.13ms max=3.04s   
+     ✗ { scenario:steady,op:patch }....: avg=27.47ms  p(50)=11.31ms p(95)=95.43ms  p(99)=330.42ms max=3.19s   
+     ✗ { scenario:steady }.............: avg=16.88ms  p(50)=7.28ms  p(95)=39.77ms  p(99)=206.79ms max=3.23s   
+     http_req_failed...................: 1.81%  ✓ 10878      ✗ 588978
+     ✗ { scenario:steady,op:create }...: 2.98%  ✓ 2867       ✗ 93020 
+     ✗ { scenario:steady,op:delete }...: 3.13%  ✓ 192        ✗ 5923  
+     ✗ { scenario:steady,op:get }......: 1.53%  ✓ 2213       ✗ 141623
+     ✗ { scenario:steady,op:list }.....: 1.49%  ✓ 5009       ✗ 330928
+     ✗ { scenario:steady,op:patch }....: 3.30%  ✓ 597        ✗ 17484 
+     ✗ { scenario:steady }.............: 1.81%  ✓ 10878      ✗ 588978
+     http_req_receiving................: avg=159.04µs p(50)=86.72µs p(95)=383.31µs p(99)=1.26ms   max=2.56s   
+     http_req_sending..................: avg=186.42µs p(50)=34.96µs p(95)=411.14µs p(99)=1.89ms   max=2.57s   
+     http_req_tls_handshaking..........: avg=0s       p(50)=0s      p(95)=0s       p(99)=0s       max=0s      
+     http_req_waiting..................: avg=16.53ms  p(50)=7.06ms  p(95)=38.97ms  p(99)=201.08ms max=3.23s   
+     http_reqs.........................: 599856 916.438946/s
+     ✓ { scenario:steady }.............: 599856 916.438946/s
+     iteration_duration................: avg=15.17ms  p(50)=7.79ms  p(95)=40.21ms  p(99)=173.06ms max=650.94ms
+     iterations........................: 599856 916.438946/s
+     op_create.........................: 95887  146.492794/s
+     op_delete.........................: 6115   9.342282/s
+     op_get............................: 143836 219.747593/s
+     op_list...........................: 335937 513.23276/s
+     op_patch..........................: 18081  27.623517/s
+     vus...............................: 9      min=3        max=175 
+time="2026-12-05T07:12:08Z" level=error msg="thresholds on metrics 'checks{scenario:steady}, dropped_iterations{scenario:steady}, http_req_duration{scenario:steady,op:create}, http_req_duration{scenario:steady,op:delete}, http_req_duration{scenario:steady,op:get}, http_req_duration{scenario:steady,op:list}, http_req_duration{scenario:steady,op:patch}, http_req_duration{scenario:steady}, http_req_failed{scenario:steady,op:create}, http_req_failed{scenario:steady,op:delete}, http_req_failed{scenario:steady,op:get}, http_req_failed{scenario:steady,op:list}, http_req_failed{scenario:steady,op:patch}, http_req_failed{scenario:steady}' have been crossed"
+     vus_max...........................: 302    min=300      max=302 

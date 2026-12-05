@@ -10,10 +10,12 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/sony/gobreaker/v2"
 	"golang.org/x/sync/singleflight"
 	"google.golang.org/protobuf/proto"
 
@@ -30,6 +32,9 @@ const (
 	rwWindow = 5 * time.Second
 
 	invalidateAttempts = 3
+
+	maxDirtyUsers = 200_000
+	repairBatch   = 500
 )
 
 type Loader interface {
@@ -41,6 +46,7 @@ type Stats struct {
 	Hits                 int64
 	Misses               int64
 	InvalidationFailures int64
+	RedisErrors          int64
 }
 
 type TaskCache struct {
@@ -50,25 +56,68 @@ type TaskCache struct {
 	log     *slog.Logger
 
 	sf singleflight.Group
+	br *gobreaker.CircuitBreaker[struct{}]
 
-	hits, misses, invalidationFailures atomic.Int64
+	hits, misses, invalidationFailures, redisErrors atomic.Int64
+
+	dirtyMu       sync.Mutex
+	dirty         map[int64]struct{}
+	dirtyOverflow bool
 }
 
+const (
+	DefaultPoolSize = 50
+	minIdleConns    = 10
+)
+
 func NewRedis(addr string) *redis.Client {
+	return NewRedisPool(addr, DefaultPoolSize)
+}
+
+func NewRedisPool(addr string, poolSize int) *redis.Client {
 	return redis.NewClient(&redis.Options{
-		Addr:        addr,
-		DialTimeout: time.Second,
+		Addr:         addr,
+		DialTimeout:  time.Second,
+		PoolSize:     poolSize,
+		MinIdleConns: min(minIdleConns, poolSize),
 
 		ContextTimeoutEnabled: true,
 	})
 }
 
 func New(rdb *redis.Client, loader Loader, enabled bool, log *slog.Logger) *TaskCache {
-	return &TaskCache{rdb: rdb, loader: loader, enabled: enabled, log: log}
+	return &TaskCache{rdb: rdb, loader: loader, enabled: enabled, log: log, dirty: map[int64]struct{}{}}
+}
+
+func (c *TaskCache) WithBreaker(br *gobreaker.CircuitBreaker[struct{}]) *TaskCache {
+	c.br = br
+	return c
 }
 
 func (c *TaskCache) Stats() Stats {
-	return Stats{Hits: c.hits.Load(), Misses: c.misses.Load(), InvalidationFailures: c.invalidationFailures.Load()}
+	return Stats{
+		Hits:                 c.hits.Load(),
+		Misses:               c.misses.Load(),
+		InvalidationFailures: c.invalidationFailures.Load(),
+		RedisErrors:          c.redisErrors.Load(),
+	}
+}
+
+func (c *TaskCache) call(fn func() error) error {
+	var err error
+	if c.br == nil {
+		err = fn()
+	} else {
+		_, err = c.br.Execute(func() (struct{}, error) { return struct{}{}, fn() })
+	}
+	if err != nil && !errors.Is(err, redis.Nil) {
+		c.redisErrors.Add(1)
+	}
+	return err
+}
+
+func breakerRejected(err error) bool {
+	return errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests)
 }
 
 func verKey(uid int64) string { return "u:" + strconv.FormatInt(uid, 10) + ":ver" }
@@ -104,7 +153,12 @@ func redisCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 func (c *TaskCache) userState(ctx context.Context, uid int64) (ver int64, fromPrimary bool, err error) {
 	rctx, cancel := redisCtx(ctx)
 	defer cancel()
-	vals, err := c.rdb.MGet(rctx, verKey(uid), rwKey(uid)).Result()
+	var vals []any
+	err = c.call(func() error {
+		var err error
+		vals, err = c.rdb.MGet(rctx, verKey(uid), rwKey(uid)).Result()
+		return err
+	})
 	if err != nil {
 		return 0, false, fmt.Errorf("read user cache state: %w", err)
 	}
@@ -122,8 +176,7 @@ func (c *TaskCache) GetTask(ctx context.Context, userID, id int64) (model.Task, 
 
 	ver, fromPrimary, err := c.userState(ctx, userID)
 	if err != nil {
-
-		c.log.WarnContext(ctx, "cache: redis read failed, bypassing", "err", err)
+		c.logRedis(ctx, "cache: redis read failed, bypassing", err)
 		c.misses.Add(1)
 		return c.loader.Get(ctx, true, userID, id)
 	}
@@ -161,7 +214,7 @@ func (c *TaskCache) ListTasks(ctx context.Context, f model.ListFilter) (model.Li
 
 	ver, fromPrimary, err := c.userState(ctx, f.UserID)
 	if err != nil {
-		c.log.WarnContext(ctx, "cache: redis read failed, bypassing", "err", err)
+		c.logRedis(ctx, "cache: redis read failed, bypassing", err)
 		c.misses.Add(1)
 		return c.loader.List(ctx, true, f)
 	}
@@ -205,22 +258,88 @@ func (c *TaskCache) AfterWrite(ctx context.Context, userID int64) {
 	var err error
 	for attempt := 1; attempt <= invalidateAttempts; attempt++ {
 		rctx, cancel := redisCtx(base)
-		_, err = c.rdb.TxPipelined(rctx, func(p redis.Pipeliner) error {
-			p.Incr(rctx, verKey(userID))
-			p.Set(rctx, rwKey(userID), 1, rwWindow)
-			return nil
+		err = c.call(func() error {
+			_, err := c.rdb.TxPipelined(rctx, func(p redis.Pipeliner) error {
+				p.Incr(rctx, verKey(userID))
+				p.Set(rctx, rwKey(userID), 1, rwWindow)
+				return nil
+			})
+			return err
 		})
 		cancel()
 		if err == nil {
 			return
 		}
-
+		if breakerRejected(err) {
+			break
+		}
 		time.Sleep(time.Duration(attempt) * 5 * time.Millisecond)
 	}
 
 	c.invalidationFailures.Add(1)
-	c.log.ErrorContext(ctx, "cache: invalidation failed, stale reads possible until TTL",
-		"user_id", userID, "err", err)
+	c.markDirty(userID)
+	c.logRedis(ctx, "cache: invalidation failed, version will be bumped when Redis is back", err)
+}
+
+func (c *TaskCache) markDirty(userID int64) {
+	c.dirtyMu.Lock()
+	defer c.dirtyMu.Unlock()
+	if len(c.dirty) >= maxDirtyUsers {
+		c.dirtyOverflow = true
+		return
+	}
+	c.dirty[userID] = struct{}{}
+}
+
+func (c *TaskCache) DirtyUsers() int {
+	c.dirtyMu.Lock()
+	defer c.dirtyMu.Unlock()
+	return len(c.dirty)
+}
+
+func (c *TaskCache) RepairAfterOutage(ctx context.Context) {
+	c.dirtyMu.Lock()
+	users := make([]int64, 0, len(c.dirty))
+	for uid := range c.dirty {
+		users = append(users, uid)
+	}
+	overflow := c.dirtyOverflow
+	c.dirty = map[int64]struct{}{}
+	c.dirtyOverflow = false
+	c.dirtyMu.Unlock()
+
+	if overflow {
+		c.log.ErrorContext(ctx, "cache: too many users written during the outage, some stay stale until TTL",
+			"tracked", len(users))
+	}
+	for start := 0; start < len(users); start += repairBatch {
+		chunk := users[start:min(start+repairBatch, len(users))]
+		rctx, cancel := context.WithTimeout(ctx, time.Second)
+		_, err := c.rdb.Pipelined(rctx, func(p redis.Pipeliner) error {
+			for _, uid := range chunk {
+				p.Incr(rctx, verKey(uid))
+			}
+			return nil
+		})
+		cancel()
+		if err != nil {
+			for _, uid := range users[start:] {
+				c.markDirty(uid)
+			}
+			c.log.WarnContext(ctx, "cache: repair after outage failed, will retry", "err", err)
+			return
+		}
+	}
+	if len(users) > 0 {
+		c.log.InfoContext(ctx, "cache: bumped versions of users written during the outage", "users", len(users))
+	}
+}
+
+func (c *TaskCache) logRedis(ctx context.Context, msg string, err error) {
+	if breakerRejected(err) {
+		return
+	}
+	c.log.WarnContext(ctx, msg, "err", err)
 }
 
 func sfSuffix(fromPrimary bool) string {
@@ -233,10 +352,15 @@ func sfSuffix(fromPrimary bool) string {
 func (c *TaskCache) get(ctx context.Context, key string) ([]byte, bool) {
 	rctx, cancel := redisCtx(ctx)
 	defer cancel()
-	b, err := c.rdb.Get(rctx, key).Bytes()
+	var b []byte
+	err := c.call(func() error {
+		var err error
+		b, err = c.rdb.Get(rctx, key).Bytes()
+		return err
+	})
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
-			c.log.WarnContext(ctx, "cache: get failed, treating as miss", "key", key, "err", err)
+			c.logRedis(ctx, "cache: get failed, treating as miss", err)
 		}
 		return nil, false
 	}
@@ -246,7 +370,7 @@ func (c *TaskCache) get(ctx context.Context, key string) ([]byte, bool) {
 func (c *TaskCache) set(ctx context.Context, key string, value []byte) {
 	rctx, cancel := redisCtx(ctx)
 	defer cancel()
-	if err := c.rdb.Set(rctx, key, value, ttl()).Err(); err != nil {
-		c.log.WarnContext(ctx, "cache: set failed", "key", key, "err", err)
+	if err := c.call(func() error { return c.rdb.Set(rctx, key, value, ttl()).Err() }); err != nil {
+		c.logRedis(ctx, "cache: set failed", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -150,5 +151,40 @@ func TestReadYourWrites(t *testing.T) {
 
 	if _, err := svc.ListTasks(ctx, other, model.ListFilter{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWritesDuringRedisOutageAreRepaired(t *testing.T) {
+	pool := testinfra.Postgres(t)
+	rdb := testinfra.Redis(t)
+	repo := taskrepo.NewRepo(pool, pool)
+	c := cache.New(rdb, repo, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := task.NewService(repo, c, c)
+	ctx := context.Background()
+
+	if res, err := svc.ListTasks(ctx, 5, model.ListFilter{}); err != nil || len(res.Tasks) != 0 {
+		t.Fatalf("warm-up: %v %v", res, err)
+	}
+	if err := rdb.Do(ctx, "CLIENT", "PAUSE", "1000", "ALL").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.CreateTask(ctx, 5, model.CreateInput{Title: "during outage", IdempotencyKey: uuid.NewString()}); err != nil {
+		t.Fatalf("writes must not fail while Redis is unavailable: %v", err)
+	}
+	if c.DirtyUsers() != 1 {
+		t.Fatalf("dirty users = %d, want 1", c.DirtyUsers())
+	}
+
+	time.Sleep(1200 * time.Millisecond)
+	if err := rdb.Del(ctx, "u:5:rw").Err(); err != nil {
+		t.Fatal(err)
+	}
+	c.RepairAfterOutage(ctx)
+	res, err := svc.ListTasks(ctx, 5, model.ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tasks) != 1 {
+		t.Fatalf("after the outage the list has %d tasks, want 1 (stale cached page served)", len(res.Tasks))
 	}
 }

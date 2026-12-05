@@ -4,7 +4,7 @@ import { JWT_SECRET } from './config.js';
 
 const header = encoding.b64encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }), 'rawurl');
 const cache = new Map();
-const CACHE_LIMIT = 20000;
+const CACHE_LIMIT = 256;
 
 export function token(userId) {
   let t = cache.get(userId);

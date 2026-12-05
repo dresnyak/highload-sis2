@@ -1,0 +1,4 @@
+./scripts/experiments/run-all.sh: line 6: ./e3-stress.sh: No such file or directory
+./scripts/experiments/run-all.sh: line 6: ./e5-redis-down.sh: No such file or directory
+./scripts/experiments/run-all.sh: line 6: ./e6-consumer-crash.sh: No such file or directory
+./scripts/experiments/run-all.sh: line 6: ./e7-rollout.sh: No such file or directory

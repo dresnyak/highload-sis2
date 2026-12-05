@@ -1,0 +1,60 @@
+image:
+  repository: task-tracker
+  tag: dev
+  pullPolicy: Never
+
+jwtSecret: change-me-dev-secret
+
+database:
+  primaryHost: postgres
+  replicaHost: postgres-replica
+  user: tasks
+  password: tasks
+  name: tasks
+
+redisAddr: redis:6379
+kafkaBrokers: kafka:9092
+
+taskService:
+  replicas: 2
+  cacheEnabled: true
+  rateLimit: true
+  redisPool: 50
+  pools:
+    primary: 20
+    replica: 20
+  bulkhead:
+    reads: 60
+    writes: 20
+  resources:
+    requests: {cpu: "1", memory: 96Mi}
+    limits: {cpu: "1", memory: 256Mi}
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPU: 60
+    scaleUpPercent: 100
+    scaleUpPeriodSeconds: 15
+    scaleDownStabilizationSeconds: 300
+  pdb:
+    minAvailable: 1
+
+relay:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 128Mi}
+
+consumer:
+  replicas: 2
+  resources:
+    requests: {cpu: 200m, memory: 96Mi}
+    limits: {cpu: "1", memory: 192Mi}
+
+ingress:
+  className: nginx
+
+serviceMonitor:
+  enabled: true
+  interval: 5s

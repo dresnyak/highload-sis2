@@ -15,6 +15,7 @@ const steps = [
 const { scenario, labels, tagStep } = stepProfile('run', steps, '1m');
 
 export const options = {
+  insecureSkipTLSVerify: true,
   scenarios: { spike: scenario },
   thresholds: stepThresholds(PROTOCOL, 'phase', labels),
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],

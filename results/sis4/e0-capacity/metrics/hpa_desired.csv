@@ -1,0 +1,2 @@
+timestamp,series,value
+1796413515,"container=kube-state-metrics,endpoint=http,horizontalpodautoscaler=task-service,instance=10.244.1.6:8080,job=kube-state-metrics,namespace=task-tracker,pod=kps-kube-state-metrics-5d6d575868-pjzkr,service=kps-kube-state-metrics",2

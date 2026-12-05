@@ -1,0 +1,77 @@
+{{- if .Values.postgres.replica.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-replica
+  labels: {app: postgres-replica}
+spec:
+  selector: {app: postgres-replica}
+  ports:
+    - {name: postgres, port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-replica
+spec:
+  serviceName: postgres-replica
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres-replica}
+  template:
+    metadata:
+      labels: {app: postgres-replica}
+    spec:
+      securityContext:
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          command: ["sh", "/scripts/replica-entrypoint.sh"]
+          args:
+            - -c
+            - max_connections={{ .Values.postgres.primary.maxConnections }}
+            - -c
+            - shared_buffers={{ .Values.postgres.replica.sharedBuffers }}
+            - -c
+            - effective_cache_size={{ .Values.postgres.replica.effectiveCacheSize }}
+            - -c
+            - work_mem=8MB
+            - -c
+            - max_wal_size=4GB
+            - -c
+            - checkpoint_timeout=15min
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: PRIMARY_HOST, value: postgres}
+            - name: REPLICATION_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres-credentials, key: REPLICATION_PASSWORD}}
+            - name: POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: postgres-credentials, key: POSTGRES_USER}}
+            - name: POSTGRES_DB
+              valueFrom: {secretKeyRef: {name: postgres-credentials, key: POSTGRES_DB}}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB && psql -U $POSTGRES_USER -d $POSTGRES_DB -tAc 'select pg_is_in_recovery()' | grep -q t"]
+            periodSeconds: 5
+          resources: {{- toYaml .Values.postgres.replica.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: scripts, mountPath: /scripts}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: scripts
+          configMap: {name: postgres-scripts}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 1Gi}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: {{ .Values.postgres.storage }}}
+{{- end }}

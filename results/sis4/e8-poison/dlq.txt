@@ -1,0 +1,3 @@
+dlq_reason:invalid task event: proto: cannot parse invalid wire-format data,original_topic:task-events,original_partition:9,original_offset:51376,attempts:3,failed_at:2026-12-05T07:13:57.802652644Z	poison message 0 at 2026-12-05T07:13:57.421112451Z
+dlq_reason:invalid task event: proto: cannot parse invalid wire-format data,original_topic:task-events,original_partition:9,original_offset:51377,attempts:3,failed_at:2026-12-05T07:13:57.855953527Z	poison message 1 at 2026-12-05T07:13:57.782513966Z
+dlq_reason:invalid task event: proto: cannot parse invalid wire-format data,original_topic:task-events,original_partition:9,original_offset:51378,attempts:3,failed_at:2026-12-05T07:13:57.862461456Z	poison message 2 at 2026-12-05T07:13:57.783973075Z

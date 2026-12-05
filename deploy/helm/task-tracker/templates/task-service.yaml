@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-service
+  labels: {{- include "tt.labels" . | nindent 4 }}
+    app: task-service
+spec:
+  selector: {app: task-service}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: grpc, port: 9090, targetPort: grpc, appProtocol: kubernetes.io/h2c}
+    - {name: admin, port: 8081, targetPort: admin}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: task-service
+  labels: {{- include "tt.labels" . | nindent 4 }}
+    app: task-service
+spec:
+  {{- if not .Values.taskService.hpa.enabled }}
+  replicas: {{ .Values.taskService.replicas }}
+  {{- end }}
+  selector:
+    matchLabels: {app: task-service}
+  template:
+    metadata:
+      labels: {{- include "tt.labels" . | nindent 8 }}
+        app: task-service
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: task-service
+          image: {{ include "tt.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/task-service"]
+          envFrom:
+            - configMapRef: {name: task-tracker}
+          env:
+            - name: JWT_SECRET
+              valueFrom: {secretKeyRef: {name: task-tracker, key: JWT_SECRET}}
+            - name: PRIMARY_DSN
+              valueFrom: {secretKeyRef: {name: task-tracker, key: PRIMARY_DSN}}
+            - name: REPLICA_DSN
+              valueFrom: {secretKeyRef: {name: task-tracker, key: REPLICA_DSN}}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: grpc, containerPort: 9090}
+            - {name: admin, containerPort: 8081}
+          {{- include "tt.adminProbes" . | nindent 10 }}
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          resources: {{- toYaml .Values.taskService.resources | nindent 12 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: task-service
+spec:
+  minAvailable: {{ .Values.taskService.pdb.minAvailable }}
+  selector:
+    matchLabels: {app: task-service}
+{{- if .Values.taskService.hpa.enabled }}
+---
+{{- $h := .Values.taskService.hpa }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: task-service
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: task-service}
+  minReplicas: {{ $h.minReplicas }}
+  maxReplicas: {{ $h.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: {{ $h.targetCPU }}}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - {type: Percent, value: {{ $h.scaleUpPercent }}, periodSeconds: {{ $h.scaleUpPeriodSeconds }}}
+    scaleDown:
+      stabilizationWindowSeconds: {{ $h.scaleDownStabilizationSeconds }}
+{{- end }}

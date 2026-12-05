@@ -1,0 +1,33 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: task-service-rest
+  labels: {{- include "tt.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service: {name: task-service, port: {name: http}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: task-service-grpc
+  labels: {{- include "tt.labels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: "GRPC"
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          {{- range list "/tasktracker.v1.TaskService" "/tasktracker.v1.UserService" "/grpc.reflection.v1.ServerReflection" "/grpc.reflection.v1alpha.ServerReflection" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service: {name: task-service, port: {name: grpc}}
+          {{- end }}

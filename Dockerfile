@@ -3,9 +3,11 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-ARG SERVICE
-RUN CGO_ENABLED=0 go build -o /out/app ./cmd/${SERVICE}
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ \
+    ./cmd/task-service ./cmd/outbox-relay ./cmd/history-consumer ./cmd/migrate \
+    ./cmd/seed ./cmd/verify-events ./cmd/kafka-poison ./cmd/devtoken
 
-FROM alpine:3.22
-COPY --from=build /out/app /app
-ENTRYPOINT ["/app"]
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/ /usr/local/bin/
+USER nonroot:nonroot
+ENTRYPOINT ["/usr/local/bin/task-service"]

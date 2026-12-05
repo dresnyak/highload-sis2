@@ -1,0 +1,80 @@
+######## e1-load 06:07:01
+== e1-load started at 2026-12-05T06:07:01Z
+k6 job started: load.js -> E:/GolandProjects/highload-sis2/results/sis4/e1-load/rest
+k6 job reported failure (thresholds crossed or error)
+k6.log
+k6-report.html
+load-rest-2026-12-05T06-21-14.json
+load-rest-2026-12-05T06-21-14.md
+k6 job started: grpc-load.js -> E:/GolandProjects/highload-sis2/results/sis4/e1-load/grpc
+k6 job reported failure (thresholds crossed or error)
+grpc-load-grpc-2026-12-05T06-35-39.json
+grpc-load-grpc-2026-12-05T06-35-39.md
+k6.log
+k6-report.html
+since=2026-12-05T06:07:01Z tasks=195571 gaps=0 duplicates=0 outbox_rows=0 result=OK
+wrote 29 csv files to E:/GolandProjects/highload-sis2/results/sis4/e1-load/metrics
+wrote E:/GolandProjects/highload-sis2/results/sis4/e1-load\overview.png
+== e1-load finished, results in E:/GolandProjects/highload-sis2/results/sis4/e1-load
+######## e2-autoscale 06:36:21
+deployment.apps/task-service scaled
+== e2-autoscale started at 2026-12-05T06:36:53Z
+k6 job started: autoscale.js -> E:/GolandProjects/highload-sis2/results/sis4/e2-autoscale/k6
+k6 job reported failure (thresholds crossed or error)
+autoscale-rest-2026-12-05T07-00-29.json
+autoscale-rest-2026-12-05T07-00-29.md
+k6.log
+k6-report.html
+since=2026-12-05T06:36:53Z tasks=35773 gaps=0 duplicates=0 outbox_rows=0 result=OK
+wrote 29 csv files to E:/GolandProjects/highload-sis2/results/sis4/e2-autoscale/metrics
+wrote E:/GolandProjects/highload-sis2/results/sis4/e2-autoscale\overview.png
+== e2-autoscale finished, results in E:/GolandProjects/highload-sis2/results/sis4/e2-autoscale
+######## e4-kafka-down 07:01:06
+== e4-kafka-down started at 2026-12-05T07:01:07Z
+k6 job started: constant.js -> E:/GolandProjects/highload-sis2/results/sis4/e4-kafka-down/k6
+== [2026-12-05T07:03:08Z] kubectl -n task-tracker scale statefulset/kafka --replicas=0
+== [2026-12-05T07:06:08Z] kubectl -n task-tracker scale statefulset/kafka --replicas=1
+k6 job reported failure (thresholds crossed or error)
+e4-rest-2026-12-05T07-12-08.json
+e4-rest-2026-12-05T07-12-08.md
+k6.log
+k6-report.html
+since=2026-12-05T07:01:07Z tasks=93020 gaps=0 duplicates=0 outbox_rows=0 result=OK
+wrote 29 csv files to E:/GolandProjects/highload-sis2/results/sis4/e4-kafka-down/metrics
+wrote E:/GolandProjects/highload-sis2/results/sis4/e4-kafka-down\overview.png
+== e4-kafka-down finished, results in E:/GolandProjects/highload-sis2/results/sis4/e4-kafka-down
+######## e3-stress 07:12:51
+######## e3-stress exited with 127
+######## e5-redis-down 07:12:51
+######## e5-redis-down exited with 127
+######## e6-consumer-crash 07:12:51
+######## e6-consumer-crash exited with 127
+######## e7-rollout 07:12:51
+######## e7-rollout exited with 127
+######## e8-poison 07:12:51
+== e8-poison started at 2026-12-05T07:12:52Z
+k6 job started: constant.js -> E:/GolandProjects/highload-sis2/results/sis4/e8-poison/k6
+== [2026-12-05T07:13:53Z] poison
+k6 job reported failure (thresholds crossed or error)
+e8-rest-2026-12-05T07-17-22.json
+e8-rest-2026-12-05T07-17-22.md
+k6.log
+k6-report.html
+since=2026-12-05T07:12:52Z tasks=18962 gaps=0 duplicates=0 outbox_rows=0 result=OK
+wrote 29 csv files to E:/GolandProjects/highload-sis2/results/sis4/e8-poison/metrics
+wrote E:/GolandProjects/highload-sis2/results/sis4/e8-poison\overview.png
+== e8-poison finished, results in E:/GolandProjects/highload-sis2/results/sis4/e8-poison
+######## e9-relay-failover 07:18:13
+== e9-relay-failover started at 2026-12-05T07:18:14Z
+k6 job started: constant.js -> E:/GolandProjects/highload-sis2/results/sis4/e9-relay-failover/k6
+== [2026-12-05T07:20:15Z] kill_leader
+k6 job reported failure (thresholds crossed or error)
+e9-rest-2026-12-05T07-24-56.json
+e9-rest-2026-12-05T07-24-56.md
+k6.log
+k6-report.html
+since=2026-12-05T07:18:14Z tasks=54957 gaps=0 duplicates=0 outbox_rows=0 result=OK
+wrote 29 csv files to E:/GolandProjects/highload-sis2/results/sis4/e9-relay-failover/metrics
+wrote E:/GolandProjects/highload-sis2/results/sis4/e9-relay-failover\overview.png
+== e9-relay-failover finished, results in E:/GolandProjects/highload-sis2/results/sis4/e9-relay-failover
+######## ALL DONE 07:25:37

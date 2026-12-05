@@ -9,6 +9,7 @@ const steps = (__ENV.STEPS || '500,1000,2000,3000,4000,6000').split(',').map((r)
 const { scenario, labels, tagStep } = stepProfile('run', steps, HOLD);
 
 export const options = {
+  insecureSkipTLSVerify: true,
   scenarios: { stress: scenario },
   thresholds: stepThresholds(PROTOCOL, 'stage', labels),
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],

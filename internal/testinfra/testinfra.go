@@ -10,6 +10,9 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	tcredpanda "github.com/testcontainers/testcontainers-go/modules/redpanda"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"highload-sis2/internal/repository/cache"
 	taskrepo "highload-sis2/internal/repository/task"
@@ -69,4 +72,38 @@ func Redis(t *testing.T) *redis.Client {
 		t.Fatalf("redis ping: %v", err)
 	}
 	return rdb
+}
+
+func Kafka(t *testing.T) string {
+	t.Helper()
+	testcontainers.SkipIfProviderIsNotHealthy(t)
+	ctx := context.Background()
+	ctr, err := tcredpanda.Run(ctx, "redpandadata/redpanda:v25.2.4")
+	testcontainers.CleanupContainer(t, ctr)
+	if err != nil {
+		t.Fatalf("start redpanda: %v", err)
+	}
+	broker, err := ctr.KafkaSeedBroker(ctx)
+	if err != nil {
+		t.Fatalf("redpanda broker: %v", err)
+	}
+	return broker
+}
+
+func CreateTopics(t *testing.T, broker string, topics map[string]int32) {
+	t.Helper()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(broker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	adm := kadm.NewClient(cl)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for name, partitions := range topics {
+		res, err := adm.CreateTopic(ctx, partitions, 1, nil, name)
+		if err != nil || res.Err != nil {
+			t.Fatalf("create topic %s: %v %v", name, err, res.Err)
+		}
+	}
 }

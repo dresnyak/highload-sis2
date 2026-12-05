@@ -34,7 +34,8 @@ SELECT EXISTS (SELECT 1 FROM tasks WHERE user_id = $1 AND id = $2 AND deleted_at
 
 const qSoftDelete = `
 UPDATE tasks SET deleted_at = now(), version = version + 1, updated_at = now()
-WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL`
+WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL
+RETURNING ` + taskColumns
 
 const qAnyExists = `
 SELECT EXISTS (SELECT 1 FROM tasks WHERE user_id = $1 AND id = $2)`

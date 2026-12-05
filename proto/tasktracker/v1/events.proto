@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package tasktracker.v1;
+
+option go_package = "highload-sis2/gen/tasktracker/v1;taskv1";
+
+import "google/protobuf/timestamp.proto";
+import "tasktracker/v1/task.proto";
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_CREATED = 1;
+  EVENT_TYPE_UPDATED = 2;
+  EVENT_TYPE_DELETED = 3;
+}
+
+message TaskEvent {
+  string event_id = 1;
+  EventType type = 2;
+  int64 user_id = 3;
+  int64 task_id = 4;
+  int64 version = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+  repeated string changed_fields = 7;
+  Task snapshot = 8;
+}

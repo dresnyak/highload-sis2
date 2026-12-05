@@ -1,5 +1,5 @@
 const pool = [];
-const LIMIT = 1000;
+const LIMIT = 100;
 
 export function remember(task) {
   pool.push(task);

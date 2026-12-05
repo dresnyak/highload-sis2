@@ -1,0 +1,3 @@
+== [2026-12-05T07:20:15Z] kill_leader
+leader ip=10.244.1.5 pod=outbox-relay-568649c4fd-9l6w5
+pod "outbox-relay-568649c4fd-9l6w5" deleted from task-tracker namespace

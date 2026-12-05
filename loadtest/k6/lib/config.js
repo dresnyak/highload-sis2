@@ -12,6 +12,7 @@ export const USERS = Number(__ENV.USERS || NFR.users);
 export const TASKS_PER_USER = Number(__ENV.TASKS_PER_USER || 10);
 export const BASE_URL = __ENV.BASE_URL || 'http://nginx:8080';
 export const GRPC_ADDR = __ENV.GRPC_ADDR || 'nginx:9090';
+export const GRPC_PLAINTEXT = (__ENV.GRPC_PLAINTEXT || 'true') === 'true';
 export const JWT_SECRET = __ENV.JWT_SECRET || 'change-me-dev-secret';
 
 export const MIX = [
@@ -40,4 +41,4 @@ export function seededTaskId(u) {
 }
 
 export const PRE_VUS = Number(__ENV.PRE_VUS || 300);
-export const MAX_VUS = Number(__ENV.MAX_VUS || 1500);
+export const MAX_VUS = Number(__ENV.MAX_VUS || 500);

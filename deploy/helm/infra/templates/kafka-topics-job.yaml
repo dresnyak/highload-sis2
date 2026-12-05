@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 30
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: topics
+          image: {{ .Values.kafka.image }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              B=kafka:9092
+              until /opt/kafka/bin/kafka-topics.sh --bootstrap-server $B --list >/dev/null 2>&1; do sleep 2; done
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server $B --create --if-not-exists \
+                --topic {{ .Values.kafka.topics.events.name }} --partitions {{ .Values.kafka.topics.events.partitions }} --replication-factor 1 \
+                --config cleanup.policy=delete --config compression.type=producer \
+                --config retention.ms={{ .Values.kafka.topics.events.retentionMs | int64 }} \
+                --config retention.bytes={{ .Values.kafka.topics.events.retentionBytes | int64 }}
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server $B --create --if-not-exists \
+                --topic {{ .Values.kafka.topics.dlq.name }} --partitions {{ .Values.kafka.topics.dlq.partitions }} --replication-factor 1 \
+                --config retention.ms={{ .Values.kafka.topics.dlq.retentionMs | int64 }}
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server $B --describe

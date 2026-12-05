@@ -1,0 +1,4 @@
+== [2026-12-05T07:03:08Z] kubectl -n task-tracker scale statefulset/kafka --replicas=0
+statefulset.apps/kafka scaled
+== [2026-12-05T07:06:08Z] kubectl -n task-tracker scale statefulset/kafka --replicas=1
+statefulset.apps/kafka scaled

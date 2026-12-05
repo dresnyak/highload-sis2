@@ -1,0 +1,26 @@
+Release "task-tracker" has been upgraded. Happy Helming!
+NAME: task-tracker
+LAST DEPLOYED: Sat Dec  5 00:45:09 2026
+NAMESPACE: task-tracker
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+deployment "task-service" successfully rolled out
+== e0-capacity started at 2026-12-04T19:45:15Z
+k6 job started: stress.js -> E:/GolandProjects/highload-sis2/results/sis4/e0-capacity/k6
+k6 job reported failure (thresholds crossed or error)
+k6.log
+k6-report.html
+stress-rest-2026-12-04T19-56-13.json
+stress-rest-2026-12-04T19-56-13.md
+since=2026-12-04T19:45:15Z tasks=24753 gaps=0 duplicates=0 outbox_rows=0 result=OK
+== e0-capacity finished, results in E:/GolandProjects/highload-sis2/results/sis4/e0-capacity
+Release "task-tracker" has been upgraded. Happy Helming!
+NAME: task-tracker
+LAST DEPLOYED: Sat Dec  5 00:56:49 2026
+NAMESPACE: task-tracker
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None

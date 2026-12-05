@@ -1,0 +1,44 @@
+time="2026-12-05T06:24:08Z" level=warning msg="Insufficient VUs, reached 500 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=steady
+     ✗ list: OK
+      ↳  97% — ✓ 656814 / ✗ 17130
+     ✗ create: OK
+      ↳  93% — ✓ 180281 / ✗ 12361
+     ✗ get: OK
+      ↳  97% — ✓ 283508 / ✗ 5974
+     ✗ patch: OK or ABORTED
+      ↳  96% — ✓ 34698 / ✗ 1290
+     ✗ delete: OK
+      ↳  96% — ✓ 11557 / ✗ 478
+
+     checks............................: 96.90%  ✓ 1166858     ✗ 37233  
+     ✗ { scenario:steady }.............: 96.49%  ✓ 994974      ✗ 36168  
+     data_received.....................: 1.7 GB  2.0 MB/s
+     data_sent.........................: 320 MB  377 kB/s
+     dropped_iterations................: 176708  208.249965/s
+     ✗ { scenario:steady }.............: 168798  198.928049/s
+     grpc_req_duration.................: avg=168.78ms p(50)=155.77ms p(95)=359.47ms p(99)=470.48ms max=1.98s   
+     ✗ { scenario:steady,op:create }...: avg=234.64ms p(50)=220.16ms p(95)=435.11ms p(99)=553.99ms max=1.6s    
+     ✗ { scenario:steady,op:delete }...: avg=226.48ms p(50)=212.41ms p(95)=424.33ms p(99)=536.53ms max=824.79ms
+     ✗ { scenario:steady,op:get }......: avg=176.46ms p(50)=161.97ms p(95)=347.86ms p(99)=450.53ms max=1.44s   
+     ✗ { scenario:steady,op:list }.....: avg=176.64ms p(50)=162.47ms p(95)=346.31ms p(99)=446.69ms max=1.98s   
+     ✗ { scenario:steady,op:patch }....: avg=223.1ms  p(50)=207.45ms p(95)=421.44ms p(99)=538.81ms max=909.49ms
+     ✗ { scenario:steady }.............: avg=187.76ms p(50)=172.21ms p(95)=369.73ms p(99)=480.46ms max=1.98s   
+     grpc_req_failed...................: 3.09%   ✓ 37233       ✗ 1166858
+     ✗ { scenario:steady,op:create }...: 7.29%   ✓ 12022       ✗ 152704 
+     ✗ { scenario:steady,op:delete }...: 4.56%   ✓ 472         ✗ 9860   
+     ✗ { scenario:steady,op:get }......: 2.34%   ✓ 5806        ✗ 242096 
+     ✗ { scenario:steady,op:list }.....: 2.87%   ✓ 16609       ✗ 560628 
+     ✗ { scenario:steady,op:patch }....: 4.06%   ✓ 1259        ✗ 29686  
+     ✗ { scenario:steady }.............: 3.50%   ✓ 36168       ✗ 994974 
+     grpc_reqs.........................: 1204091 1419.018431/s
+     ✗ { scenario:steady }.............: 1031142 1215.198438/s
+     iteration_duration................: avg=188.21ms p(50)=173.49ms p(95)=401.87ms p(99)=532.93ms max=2.5s    
+     iterations........................: 1204091 1419.018431/s
+     op_create.........................: 192642  227.028147/s
+     op_delete.........................: 12035   14.183219/s
+     op_get............................: 289482  341.153861/s
+     op_list...........................: 673944  794.24143/s
+     op_patch..........................: 35988   42.411774/s
+     vus...............................: 0       min=0         max=500  
+time="2026-12-05T06:35:39Z" level=error msg="thresholds on metrics 'checks{scenario:steady}, dropped_iterations{scenario:steady}, grpc_req_duration{scenario:steady,op:create}, grpc_req_duration{scenario:steady,op:delete}, grpc_req_duration{scenario:steady,op:get}, grpc_req_duration{scenario:steady,op:list}, grpc_req_duration{scenario:steady,op:patch}, grpc_req_duration{scenario:steady}, grpc_req_failed{scenario:steady,op:create}, grpc_req_failed{scenario:steady,op:delete}, grpc_req_failed{scenario:steady,op:get}, grpc_req_failed{scenario:steady,op:list}, grpc_req_failed{scenario:steady,op:patch}, grpc_req_failed{scenario:steady}, grpc_reqs{scenario:steady}' have been crossed"
+     vus_max...........................: 949     min=450       max=949  

@@ -1,0 +1,5 @@
+== [2026-12-05T07:13:53Z] poison
+pod/kafka-poison created
+wrote poison message to task-events partition 9 offset 51376
+wrote poison message to task-events partition 9 offset 51377
+wrote poison message to task-events partition 9 offset 51378

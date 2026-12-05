@@ -46,7 +46,7 @@ func newServerWithFaults(t *testing.T, faults fault.Config) (*httptest.Server, *
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(httpserver.New(svc, users, secret, faults, log))
+	srv := httptest.NewServer(httpserver.New(svc, users, secret, httpserver.Options{Faults: faults}, log))
 	t.Cleanup(srv.Close)
 	return srv, pool
 }

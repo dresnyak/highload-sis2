@@ -1,0 +1,50 @@
+     ✗ list: 200
+      ↳  97% — ✓ 196405 / ✗ 4919
+     ✗ get: 200
+      ↳  97% — ✓ 84708 / ✗ 2060
+     ✗ create: 201
+      ↳  95% — ✓ 54957 / ✗ 2688
+     ✗ patch: 200 or 412
+      ↳  95% — ✓ 10209 / ✗ 529
+     ✗ delete: 204
+      ↳  95% — ✓ 3351 / ✗ 176
+
+     checks............................: 97.11% ✓ 349630     ✗ 10372 
+     ✗ { scenario:steady }.............: 97.11% ✓ 349630     ✗ 10372 
+     data_received.....................: 797 MB 2.0 MB/s
+     data_sent.........................: 131 MB 335 kB/s
+     dropped_iterations................: 0      0/s
+     ✓ { scenario:steady }.............: 0      0/s
+     http_req_blocked..................: avg=17.61µs  p(50)=9.83µs  p(95)=16.19µs  p(99)=72.95µs  max=57.34ms 
+     http_req_connecting...............: avg=2.77µs   p(50)=0s      p(95)=0s       p(99)=0s       max=51.66ms 
+     http_req_duration.................: avg=19.25ms  p(50)=7.73ms  p(95)=71.8ms   p(99)=228.81ms max=3.1s    
+       { expected_response:true }......: avg=14.12ms  p(50)=7.54ms  p(95)=34.09ms  p(99)=107.13ms max=2.99s   
+     ✗ { scenario:steady,op:create }...: avg=32.44ms  p(50)=13.24ms p(95)=111.89ms p(99)=335.1ms  max=3.07s   
+     ✗ { scenario:steady,op:delete }...: avg=29.63ms  p(50)=11.92ms p(95)=116.34ms p(99)=328.05ms max=2.93s   
+     ✗ { scenario:steady,op:get }......: avg=15.14ms  p(50)=6.25ms  p(95)=56.41ms  p(99)=143.78ms max=3.04s   
+     ✗ { scenario:steady,op:list }.....: avg=16.41ms  p(50)=6.78ms  p(95)=56.18ms  p(99)=182.4ms  max=3s      
+     ✗ { scenario:steady,op:patch }....: avg=31.4ms   p(50)=11.96ms p(95)=113.96ms p(99)=332.83ms max=3.1s    
+     ✗ { scenario:steady }.............: avg=19.25ms  p(50)=7.73ms  p(95)=71.8ms   p(99)=228.81ms max=3.1s    
+     http_req_failed...................: 2.88%  ✓ 10372      ✗ 349630
+     ✗ { scenario:steady,op:create }...: 4.66%  ✓ 2688       ✗ 54957 
+     ✗ { scenario:steady,op:delete }...: 4.99%  ✓ 176        ✗ 3351  
+     ✗ { scenario:steady,op:get }......: 2.37%  ✓ 2060       ✗ 84708 
+     ✗ { scenario:steady,op:list }.....: 2.44%  ✓ 4919       ✗ 196405
+     ✗ { scenario:steady,op:patch }....: 4.92%  ✓ 529        ✗ 10209 
+     ✗ { scenario:steady }.............: 2.88%  ✓ 10372      ✗ 349630
+     http_req_receiving................: avg=172.85µs p(50)=85.8µs  p(95)=433.6µs  p(99)=1.41ms   max=2.62s   
+     http_req_sending..................: avg=223.16µs p(50)=35.7µs  p(95)=471.81µs p(99)=2.47ms   max=2.63s   
+     http_req_tls_handshaking..........: avg=0s       p(50)=0s      p(95)=0s       p(99)=0s       max=0s      
+     http_req_waiting..................: avg=18.85ms  p(50)=7.48ms  p(95)=69.96ms  p(99)=227.77ms max=3.1s    
+     http_reqs.........................: 360002 916.638538/s
+     ✓ { scenario:steady }.............: 360002 916.638538/s
+     iteration_duration................: avg=17.96ms  p(50)=8.26ms  p(95)=71.66ms  p(99)=226.01ms max=677.63ms
+     iterations........................: 360002 916.638538/s
+     op_create.........................: 57645  146.77593/s
+     op_delete.........................: 3527   8.980462/s
+     op_get............................: 86768  220.92903/s
+     op_list...........................: 201324 512.611977/s
+     op_patch..........................: 10738  27.341139/s
+     vus...............................: 10     min=0        max=187 
+time="2026-12-05T07:24:56Z" level=error msg="thresholds on metrics 'checks{scenario:steady}, http_req_duration{scenario:steady,op:create}, http_req_duration{scenario:steady,op:delete}, http_req_duration{scenario:steady,op:get}, http_req_duration{scenario:steady,op:list}, http_req_duration{scenario:steady,op:patch}, http_req_duration{scenario:steady}, http_req_failed{scenario:steady,op:create}, http_req_failed{scenario:steady,op:delete}, http_req_failed{scenario:steady,op:get}, http_req_failed{scenario:steady,op:list}, http_req_failed{scenario:steady,op:patch}, http_req_failed{scenario:steady}' have been crossed"
+     vus_max...........................: 300    min=300      max=300 

@@ -1,0 +1,21 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrations
+  labels: {{- include "tt.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: {{ include "tt.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/migrate"]
+          env:
+            - name: PRIMARY_DSN
+              value: "postgres://{{ .Values.database.user }}:{{ .Values.database.password }}@{{ .Values.database.primaryHost }}:5432/{{ .Values.database.name }}?sslmode=disable"

@@ -1,0 +1,21 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: task-tracker
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: task-tracker:dev
+          imagePullPolicy: Never
+          command: ["/usr/local/bin/seed"]
+          env:
+            - name: PRIMARY_DSN
+              valueFrom: {secretKeyRef: {name: task-tracker, key: PRIMARY_DSN}}
+          resources:
+            requests: {cpu: "1", memory: 256Mi}
+            limits: {cpu: "2", memory: 512Mi}

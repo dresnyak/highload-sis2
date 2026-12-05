@@ -1,1 +1,1 @@
-/c/Users/bulat/AppData/Local/Temp/claude/18472247eae1670f/5c05e08b-a6df-452c-9c45-518ead48af24/scratchpad/run-suite.sh: line 19: ./bench/run-all.sh: No such file or directory
+run-suite.sh: line 19: ./bench/run-all.sh: No such file or directory

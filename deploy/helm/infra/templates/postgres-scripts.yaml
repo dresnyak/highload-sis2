@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-scripts
+data:
+  primary-init.sh: |
+{{ .Files.Get "files/primary-init.sh" | indent 4 }}
+  replica-entrypoint.sh: |
+{{ .Files.Get "files/replica-entrypoint.sh" | indent 4 }}

@@ -13,8 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	taskv1 "highload-sis2/gen/tasktracker/v1"
 	"highload-sis2/internal/apperr"
+	"highload-sis2/internal/events"
 	"highload-sis2/internal/model"
+	"highload-sis2/internal/outbox"
 )
 
 const (
@@ -84,30 +87,62 @@ func (r *Repo) Create(ctx context.Context, userID int64, key uuid.UUID, in model
 	if err := checkDeadline(ctx); err != nil {
 		return model.Task{}, false, err
 	}
-
-	t, err := scanTask(r.primary.QueryRow(ctx, qCreate,
-		userID, in.Title, in.Description, in.Priority, key, reqHash))
-	if err == nil {
-		return t, true, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return model.Task{}, false, fmt.Errorf("insert task: %w", err)
-	}
-
-	var storedHash []byte
-	var status string
-	err = r.primary.QueryRow(ctx, qGetByIdempotencyKey, userID, key).
-		Scan(&t.ID, &t.UserID, &t.Title, &t.Description,
-			&status, &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt, &storedHash)
+	var t model.Task
+	created := false
+	err := pgx.BeginFunc(ctx, r.primary, func(tx pgx.Tx) error {
+		var err error
+		t, err = scanTask(tx.QueryRow(ctx, qCreate, userID, in.Title, in.Description, in.Priority, key, reqHash))
+		if err == nil {
+			created = true
+			return writeEvent(ctx, tx, taskv1.EventType_EVENT_TYPE_CREATED, t, nil)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("insert task: %w", err)
+		}
+		var storedHash []byte
+		var status string
+		err = tx.QueryRow(ctx, qGetByIdempotencyKey, userID, key).
+			Scan(&t.ID, &t.UserID, &t.Title, &t.Description,
+				&status, &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt, &storedHash)
+		if err != nil {
+			return fmt.Errorf("select task by idempotency key: %w", err)
+		}
+		t.Status = model.Status(status)
+		if string(storedHash) != string(reqHash) {
+			return apperr.New(apperr.KindIdempotencyMismatch,
+				"idempotency key was already used with a different request body")
+		}
+		return nil
+	})
 	if err != nil {
-		return model.Task{}, false, fmt.Errorf("select task by idempotency key: %w", err)
+		return model.Task{}, false, err
 	}
-	t.Status = model.Status(status)
-	if string(storedHash) != string(reqHash) {
-		return model.Task{}, false, apperr.New(apperr.KindIdempotencyMismatch,
-			"idempotency key was already used with a different request body")
+	return t, created, nil
+}
+
+func writeEvent(ctx context.Context, tx pgx.Tx, typ taskv1.EventType, t model.Task, changed []string) error {
+	ev, err := events.New(typ, t, changed)
+	if err != nil {
+		return err
 	}
-	return t, false, nil
+	return outbox.Insert(ctx, tx, ev)
+}
+
+func changedFields(in model.UpdateInput) []string {
+	var fields []string
+	if in.Title != nil {
+		fields = append(fields, "title")
+	}
+	if in.Description != nil {
+		fields = append(fields, "description")
+	}
+	if in.Status != nil {
+		fields = append(fields, "status")
+	}
+	if in.Priority != nil {
+		fields = append(fields, "priority")
+	}
+	return fields
 }
 
 func (r *Repo) Get(ctx context.Context, fromPrimary bool, userID, id int64) (model.Task, error) {
@@ -134,48 +169,59 @@ func (r *Repo) Update(ctx context.Context, userID int64, in model.UpdateInput) (
 		status = &s
 	}
 
-	t, err := scanTask(r.primary.QueryRow(ctx, qUpdate,
-		userID, in.ID, in.ExpectedVersion, in.Title, in.Description, status, in.Priority))
-	if err == nil {
-		return t, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return model.Task{}, fmt.Errorf("update task: %w", err)
-	}
-
-	var exists bool
-	err = r.primary.QueryRow(ctx, qLiveExists, userID, in.ID).Scan(&exists)
+	var t model.Task
+	err := pgx.BeginFunc(ctx, r.primary, func(tx pgx.Tx) error {
+		var err error
+		t, err = scanTask(tx.QueryRow(ctx, qUpdate,
+			userID, in.ID, in.ExpectedVersion, in.Title, in.Description, status, in.Priority))
+		if err == nil {
+			return writeEvent(ctx, tx, taskv1.EventType_EVENT_TYPE_UPDATED, t, changedFields(in))
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("update task: %w", err)
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, qLiveExists, userID, in.ID).Scan(&exists); err != nil {
+			return fmt.Errorf("check task after failed update: %w", err)
+		}
+		if !exists {
+			return apperr.New(apperr.KindNotFound, "task %d not found", in.ID)
+		}
+		return apperr.New(apperr.KindVersionConflict,
+			"task %d was modified concurrently: expected version %d", in.ID, in.ExpectedVersion)
+	})
 	if err != nil {
-		return model.Task{}, fmt.Errorf("check task after failed update: %w", err)
+		return model.Task{}, err
 	}
-	if !exists {
-		return model.Task{}, apperr.New(apperr.KindNotFound, "task %d not found", in.ID)
-	}
-	return model.Task{}, apperr.New(apperr.KindVersionConflict,
-		"task %d was modified concurrently: expected version %d", in.ID, in.ExpectedVersion)
+	return t, nil
 }
 
 func (r *Repo) SoftDelete(ctx context.Context, userID, id int64) (changed bool, err error) {
 	if err := checkDeadline(ctx); err != nil {
 		return false, err
 	}
-	tag, err := r.primary.Exec(ctx, qSoftDelete, userID, id)
+	err = pgx.BeginFunc(ctx, r.primary, func(tx pgx.Tx) error {
+		t, err := scanTask(tx.QueryRow(ctx, qSoftDelete, userID, id))
+		if err == nil {
+			changed = true
+			return writeEvent(ctx, tx, taskv1.EventType_EVENT_TYPE_DELETED, t, nil)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("soft delete task: %w", err)
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, qAnyExists, userID, id).Scan(&exists); err != nil {
+			return fmt.Errorf("check task after delete: %w", err)
+		}
+		if !exists {
+			return apperr.New(apperr.KindNotFound, "task %d not found", id)
+		}
+		return nil
+	})
 	if err != nil {
-		return false, fmt.Errorf("soft delete task: %w", err)
+		return false, err
 	}
-	if tag.RowsAffected() == 1 {
-		return true, nil
-	}
-
-	var exists bool
-	err = r.primary.QueryRow(ctx, qAnyExists, userID, id).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("check task after delete: %w", err)
-	}
-	if !exists {
-		return false, apperr.New(apperr.KindNotFound, "task %d not found", id)
-	}
-	return false, nil
+	return changed, nil
 }
 
 func (r *Repo) List(ctx context.Context, fromPrimary bool, f model.ListFilter) (model.ListResult, error) {

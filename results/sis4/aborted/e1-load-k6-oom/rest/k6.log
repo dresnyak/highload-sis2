@@ -1,0 +1,4 @@
+time="2026-12-04T20:05:34Z" level=warning msg="Request Failed" error="Get \"http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/v1/tasks/2979403\": request timeout"
+time="2026-12-04T20:06:32Z" level=warning msg="Request Failed" error="Get \"http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/v1/tasks?sort=priority&limit=50\": request timeout"
+time="2026-12-04T20:06:59Z" level=warning msg="Request Failed" error="Get \"http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/v1/tasks?sort=priority&limit=50\": request timeout"
+time="2026-12-04T20:08:08Z" level=warning msg="Request Failed" error="Get \"http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/v1/tasks?sort=priority&limit=50\": request timeout"

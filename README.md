@@ -1,3 +1,162 @@
+# Task Tracker (KBTU, Backend for Highloaded Environment)
+
+A task service in Go built over several assignments: gRPC and REST API (SIS #2), then Kafka,
+resilience patterns and Kubernetes (SIS #4). The SIS #2 report is below the SIS #4 section.
+
+## SIS #4: Scale-out and resilience
+
+**Report with measurements: [docs/sis4-report.md](docs/sis4-report.md)** ·
+bottleneck analysis: [docs/bottleneck-analysis.md](docs/bottleneck-analysis.md) ·
+parameters and reasoning: [docs/sis4-rationale.md](docs/sis4-rationale.md)
+
+### Architecture in Kubernetes
+
+```mermaid
+flowchart TB
+    k6["k6 (Job in the cluster)"] --> ing["ingress-nginx<br/>REST: HTTP/1.1 · gRPC: HTTP/2 (TLS)"]
+    ing --> ts["task-service × 2..10<br/>HPA by CPU"]
+    ts --> redis[("Redis<br/>cache + rate limit")]
+    ts -- "one transaction: tasks + outbox" --> pg[("PostgreSQL primary")]
+    ts -- "reads" --> rep[("PostgreSQL replica")]
+    pg -- "streaming replication" --> rep
+    pg --> relay["outbox-relay × 2<br/>1 leader (advisory lock)"]
+    relay -- "key = user_id, acks=all" --> kafka[("Kafka (KRaft, 1 broker)<br/>task-events: 12 partitions")]
+    kafka --> cons["history-consumer × 2<br/>group task-history"]
+    cons --> hist[("PostgreSQL: task_history")]
+    cons -- "broken message, 3 attempts" --> dlq[("task-events.dlq")]
+    prom["Prometheus + Grafana"] -.-> ts & relay & cons
+```
+
+### Writing a task and its event
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as task-service
+    participant P as PostgreSQL
+    participant R as outbox-relay (leader)
+    participant K as Kafka
+    participant H as history-consumer
+    C->>S: POST /v1/tasks (Idempotency-Key)
+    S->>P: BEGIN; INSERT tasks; INSERT outbox; COMMIT
+    S-->>C: 201 Created
+    loop every 50 ms
+        R->>P: SELECT ... FROM outbox ORDER BY id LIMIT 500
+        R->>K: produce batch (acks=all)
+        R->>P: DELETE FROM outbox WHERE id = ANY(...)
+    end
+    K->>H: fetch
+    H->>P: INSERT INTO task_history ... ON CONFLICT DO NOTHING; COMMIT
+    H->>K: commit offset
+```
+
+### Duplicate after a relay crash
+
+```mermaid
+sequenceDiagram
+    participant R1 as relay (old leader)
+    participant R2 as relay (standby)
+    participant P as PostgreSQL
+    participant K as Kafka
+    participant H as history-consumer
+    R1->>K: produce batch (events 101..120)
+    Note over R1: crashes before DELETE
+    R2->>P: pg_try_advisory_lock → true
+    R2->>P: SELECT outbox (still 101..120)
+    R2->>K: produce the same batch again
+    K->>H: events 101..120 twice
+    H->>P: ON CONFLICT DO NOTHING
+    Note over H: second copy is skipped, consumer_duplicates_total += 20
+```
+
+### Temporary error vs broken message in the consumer
+
+```mermaid
+sequenceDiagram
+    participant K as Kafka
+    participant H as history-consumer
+    participant P as PostgreSQL
+    participant D as task-events.dlq
+    K->>H: batch
+    H->>P: INSERT ... (database is down)
+    P--xH: timeout
+    Note over H: temporary: pause partition, backoff up to 30 s,<br/>no DLQ, offset not committed
+    H->>P: retry → OK
+    H->>K: commit offset
+    K->>H: broken protobuf
+    Note over H: permanent: 3 attempts
+    H->>D: original message + dlq_reason, original_offset, attempts
+    H->>K: commit offset, continue
+```
+
+### Circuit breaker states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Open: Redis ≥ 20 requests in 10 s with ≥ 50% errors; Kafka 5 failed publishes in a row
+    Open --> HalfOpen: after 5 s (Redis) / 2 s growing to 30 s (Kafka)
+    HalfOpen --> Closed: probe requests succeed
+    HalfOpen --> Open: a probe fails
+```
+
+### Kafka outage (E4)
+
+```mermaid
+flowchart LR
+    subgraph works["keeps working"]
+        api["API: create / update / delete<br/>(commit to PostgreSQL)"]
+        ob["outbox grows<br/>(~180 rows/s at 1,000 RPS)"]
+    end
+    subgraph waits["waits"]
+        relay["relay: publish fails,<br/>batch stays in outbox"]
+        cons["consumer: nothing to read"]
+    end
+    api --> ob --> relay
+    relay -- "Kafka is back" --> drain["backlog published,<br/>lag 36,625 → 0 in ~30 s"]
+    drain --> verify["verify-events: OK"]
+```
+
+### Quick start in Kubernetes
+
+```bash
+make cluster-up     # kind (1 control plane + 2 workers), ingress-nginx, metrics-server, kube-prometheus-stack
+make images         # build the app image and load it into kind
+make deploy         # Helm: infra (PostgreSQL primary + replica, Redis, Kafka, topics) + task-tracker
+make seed           # Job: 1,000,000 users × 10 tasks
+
+export JWT_SECRET=change-me-dev-secret
+TOKEN=$(go run ./cmd/devtoken -user 42)
+curl -s "http://localhost/v1/tasks?sort=priority&limit=5" -H "Authorization: Bearer $TOKEN"
+grpcurl -insecure -H "authorization: Bearer $TOKEN" localhost:443 list
+
+make grafana        # Grafana at http://localhost:3000 (admin/admin), dashboard "Task Tracker (SIS #4)"
+./scripts/experiments/run-all.sh                 # E1, E2, E4, E8, E9 one after another
+go run ./cmd/verify-events -since <RFC3339>      # check events after a run
+make cluster-down
+```
+
+Integration tests use testcontainers with PostgreSQL, Redis and Redpanda (a Kafka-compatible broker
+that starts faster than Kafka): `go test -race ./...`.
+
+### What is mocked
+
+| Component | Status | In production |
+| --- | --- | --- |
+| Auth service | MOCK: `cmd/devtoken`, k6 signs JWTs itself | separate auth service with password login |
+| API Gateway | MOCK: clients go to ingress-nginx | gateway with TLS, auth, rate limits |
+| Kafka | 1 broker, RF=1 | 3 brokers, RF=3, `min.insync.replicas=2` |
+| Kafka retention | 6 h and 256 MB per partition (laptop disk) | 7 days |
+| PostgreSQL | primary + 1 streaming replica, no automatic failover | HA with failover |
+| Redis | one instance | Sentinel or a cluster |
+| `task_history` | in the same database as `tasks` | separate database |
+| TLS for gRPC | default self-signed certificate of ingress-nginx | cert-manager |
+| metrics-server | `--kubelet-insecure-tls` (kind only) | proper kubelet certificates |
+
+In the code, mocks are marked with `// MOCK:`.
+
+---
+
 # SIS #2 Report: Task Tracker — Protocol Implementation and Load Testing
 
 **Course:** Backend for Highloaded Environment (KBTU)

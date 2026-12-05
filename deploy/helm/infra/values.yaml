@@ -1,0 +1,47 @@
+postgres:
+  image: postgres:16-alpine
+  user: tasks
+  database: tasks
+  password: tasks
+  replicationPassword: replicator
+  storage: 12Gi
+  primary:
+    maxConnections: 300
+    sharedBuffers: 768MB
+    effectiveCacheSize: 1536MB
+    resources:
+      requests: {cpu: "1", memory: 1536Mi}
+      limits: {cpu: "3", memory: 2Gi}
+  replica:
+    enabled: true
+    sharedBuffers: 1GB
+    effectiveCacheSize: 2GB
+    resources:
+      requests: {cpu: 500m, memory: 1536Mi}
+      limits: {cpu: "2", memory: 2560Mi}
+
+redis:
+  image: redis:7-alpine
+  maxMemory: 256mb
+  resources:
+    requests: {cpu: 200m, memory: 128Mi}
+    limits: {cpu: "1", memory: 384Mi}
+
+kafka:
+  image: apache/kafka:4.1.1
+  clusterId: 4L6g3nShT-eMCtK--X86sw
+  heap: -Xms512m -Xmx512m
+  storage: 4Gi
+  resources:
+    requests: {cpu: 300m, memory: 768Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  topics:
+    events:
+      name: task-events
+      partitions: 12
+      retentionMs: 21600000
+      retentionBytes: 268435456
+    dlq:
+      name: task-events.dlq
+      partitions: 3
+      retentionMs: 1209600000
